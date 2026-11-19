@@ -394,10 +394,14 @@ namespace StructuraSystems::Client {
             return kindText(element.kind());
         }
 
-        /// Prefixes shown in the keyword of a node («variation part def», «abstract part def», «individual part»),
-        /// not in its title.
+        /// Prefixes shown in the keyword of a node, not in its title: the name compartment of the graphical notation
+        /// is '«' OccurrenceUsagePrefix 'part' '»' usage-name-with-alias (8.2.3.11), the prefix being direction,
+        /// derived, abstract / variation, constant, ref and individual (8.2.2.6.2) - «ref part», «in item»,
+        /// «derived attribute», «individual part def»; and the variant of a variation («variant part»), an end.
         bool isStereotypeWord(const std::string &prefix) {
-            return prefix == "variation" || prefix == "variant" || prefix == "individual" || prefix == "abstract";
+            return prefix == "variation" || prefix == "variant" || prefix == "individual" || prefix == "abstract" ||
+                   prefix == "in" || prefix == "out" || prefix == "inout" || prefix == "derived" || prefix == "constant" ||
+                   prefix == "ref" || prefix == "end";
         }
 
         /// The keyword of a node with its prefixes, as in the name compartments of the graphical notation:
@@ -427,8 +431,6 @@ namespace StructuraSystems::Client {
                     metadata += QStringLiteral("«") + text.mid(1) + QStringLiteral("» ");
                 else if (text == QLatin1String("derived"))
                     derived = true; // "/attribute12" (tables 5, 7)
-                else if (text == QLatin1String("constant"))
-                    words += QStringLiteral("readonly "); // the graphical notation: "readonly attribute13" (tables 5, 7)
                 else
                     words += text + QLatin1Char(' ');
             }
@@ -541,7 +543,7 @@ namespace StructuraSystems::Client {
                     "item", "join", "language", "library", "locale", "loop", "merge", "message", "meta",
                     "metadata", "new", "nonunique", "not", "null", "objective", "occurrence", "of", "or",
                     "ordered", "out", "package", "parallel", "part", "perform", "port", "private",
-                    "protected", "public", "readonly", "redefines", "ref", "references", "render", "rendering", "rep",
+                    "protected", "public", "redefines", "ref", "references", "render", "rendering", "rep",
                     "require", "requirement", "return", "satisfy", "send", "snapshot", "specializes",
                     "stakeholder", "standard", "state", "subject", "subsets", "succession", "terminate",
                     "then", "timeslice", "to", "transition", "true", "until", "use", "variant", "variation",
@@ -585,7 +587,7 @@ namespace StructuraSystems::Client {
                     int next = end;
                     while (next < text.size() && text.at(next) == QLatin1Char(' '))
                         ++next;
-                    // (at the end only as the whole entry: "readonly attribute13 ordered" keeps its keywords)
+                    // (at the end only as the whole entry: "constant attribute13 ordered" keeps its keywords)
                     const bool atEnd = next >= text.size();
                     const bool name = (atEnd && at == 0) ||
                                       (!atEnd && text.at(next) == QLatin1Char('[')) ||
@@ -1040,10 +1042,21 @@ namespace StructuraSystems::Client {
         }
 
         /// "engine : Engine[4]", "smallEng : SmallEngine :>> eng", "cyl[4] :>> cyl" (named like the redefined feature)
+        /// A name as written: in quotes where it is no basic name ('OccurrenceDef1-1', table 7)
+        QString displayName(const std::string &name) {
+            static const QRegularExpression basic(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+            const QString text = QString::fromStdString(name);
+            if (text.isEmpty() || basic.match(text).hasMatch())
+                return text;
+            QString escaped = text;
+            escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('\''), QStringLiteral("\\'"));
+            return QLatin1Char('\'') + escaped + QLatin1Char('\'');
+        }
+
         QString usageText(const Diagram::SemanticModel &model, ElementId id) {
             const auto &element = model.element(id);
             const QString redefinitions = redefinitionText(element);
-            QString text = QString::fromStdString(element.name());
+            QString text = displayName(element.name());
             // no name of its own: as in the tables of the specification ":>> attribute5", "redefines cylinders [4]"
             const bool implicitName = element.nameFromRedefinition() && !element.redefinitions().empty();
             if (implicitName)
@@ -1312,7 +1325,8 @@ namespace StructuraSystems::Client {
 
         QString keywordOf(const Diagram::SysMLElement &element) {
             std::string keyword = Diagram::defaultKeyword(element.kind());
-            if (element.declaredKeyword().has_value() && !element.declaredKeyword()->empty())
+            // "individual def X" is an individual occurrence def (7.9.4): «individual occurrence def», not «def»
+            if (element.declaredKeyword().has_value() && !element.declaredKeyword()->empty() && *element.declaredKeyword() != "def")
                 keyword = *element.declaredKeyword();
             return QStringLiteral("«") + QString::fromStdString(keyword) + QStringLiteral("»") +
                    (element.isParallel() ? QStringLiteral(" «parallel»") : QString());
@@ -2138,7 +2152,14 @@ namespace StructuraSystems::Client {
         const auto toolKind = NodeTools.find(tool);
         if (toolKind == NodeTools.end())
             return {};
-        const ElementKind kind = toolKind->second;
+        ElementKind kind = toolKind->second;
+        // an individual of the kind chosen on the drop (7.9.4): occurrence, item or part
+        if ((tool == DiagramTypes::ToolIndividualDefinition || tool == DiagramTypes::ToolIndividual) && IndividualKind) {
+            const bool definition = tool == DiagramTypes::ToolIndividualDefinition;
+            kind = *IndividualKind == ElementKind::OccurrenceUsage ? (definition ? ElementKind::OccurrenceDefinition : ElementKind::OccurrenceUsage)
+                   : *IndividualKind == ElementKind::ItemUsage ? (definition ? ElementKind::ItemDefinition : ElementKind::ItemUsage)
+                                                               : kind;
+        }
 
         // Dropped into a frame: the package owns the new element.
         ElementId owner = RootId;
@@ -2414,6 +2435,16 @@ namespace StructuraSystems::Client {
             prefixes.erase(variant);
             Model.setPrefixes(id, prefixes);
         }
+    }
+
+    QString DiagramController::addIndividual(int tool, const QString &kind, qreal x, qreal y) {
+        // "individual def X" / "individual occurrence x", "individual item def", "individual part def" (7.9.4, table 7)
+        IndividualKind = kind == QLatin1String("occurrence") ? ElementKind::OccurrenceUsage
+                         : kind == QLatin1String("item")     ? ElementKind::ItemUsage
+                                                             : ElementKind::PartUsage;
+        const QString id = addElement(tool, x, y);
+        IndividualKind.reset();
+        return id;
     }
 
     QVariantList DiagramController::variantChoices(qreal x, qreal y) const {
@@ -5149,9 +5180,13 @@ namespace StructuraSystems::Client {
                 continue;
             // listed in the compartment 'relationships' of its source ("specializes PartDef1"), of either end of a
             // connection ("connect to part3"): no line
-            if (relationshipsAsText(relationship.Source) ||
-                ((relationship.Kind == RelationshipKind::Connection || relationship.Kind == RelationshipKind::Interface) &&
-                 relationshipsAsText(relationship.Target)))
+            const bool listed = relationship.Kind == RelationshipKind::Specialization ||
+                                relationship.Kind == RelationshipKind::Connection ||
+                                relationship.Kind == RelationshipKind::Interface ||
+                                relationship.Kind == RelationshipKind::Binding ||
+                                relationship.Kind == RelationshipKind::Allocation ||
+                                relationship.Kind == RelationshipKind::Satisfy;
+            if (listed && (relationshipsAsText(relationship.Source) || relationshipsAsText(relationship.Target)))
                 continue;
             DiagramEdge edge;
             edge.Kind = toEdgeKind(relationship.Kind);
@@ -5392,7 +5427,7 @@ namespace StructuraSystems::Client {
                 }
             }
             // "references action3" / "::> part1": reference subsetting, if shown (hollow triangle with four dots)
-            if (!element.referencedFeature().empty() && !relationshipsAsText(id)) {
+            if (!element.referencedFeature().empty()) { // no word for it in the relationships compartment: a line
                 const auto referenced = resolveReference(Model, element.owner(), element.referencedFeature());
                 if (referenced && wanted.count(*referenced) && *referenced != id) {
                     DiagramEdge edge;
@@ -5406,7 +5441,7 @@ namespace StructuraSystems::Client {
             }
             // ":>> eng": the inherited feature it redefines, if shown (not when written in its name, table 4)
             for (std::size_t index = 0;
-                 notationOf(id, QStringLiteral("specialization")) != QLatin1String("name") && !relationshipsAsText(id) &&
+                 notationOf(id, QStringLiteral("specialization")) != QLatin1String("name") &&
                  index < element.redefinitions().size();
                  ++index) {
                 const auto redefined = redefinedFeature(Model, id, element.redefinitions()[index]);
@@ -5482,7 +5517,7 @@ namespace StructuraSystems::Client {
 
     void DiagramController::fillNode(DiagramNode &node, const Diagram::SysMLElement &element) const {
         const ElementId id = element.id();
-        const QString name = QString::fromStdString(element.name());
+        const QString name = displayName(element.name());
         switch (element.kind()) {
             case ElementKind::Package:
                 node.Kind = DiagramTypes::PackageNode;
@@ -6016,7 +6051,10 @@ namespace StructuraSystems::Client {
         // the keyword in bold ("defines part2", "subsets part1", "connect to part3")
         const auto add = [&](const QString &text) {
             QVariantMap value = entry(id, text);
-            static const QStringList keywords = {QStringLiteral("connect to"), QStringLiteral("defined by")};
+            static const QStringList keywords = {QStringLiteral("connect to"), QStringLiteral("defined by"),
+                                                 QStringLiteral("specialized by"), QStringLiteral("subsetted by"),
+                                                 QStringLiteral("performed by"), QStringLiteral("allocated to"),
+                                                 QStringLiteral("satisfied by")};
             QString keyword = text.section(QLatin1Char(' '), 0, 0);
             for (const QString &two: keywords) {
                 if (text.startsWith(two + QLatin1Char(' ')))
@@ -6054,10 +6092,10 @@ namespace StructuraSystems::Client {
             add(QStringLiteral("defined by ") + QString::fromStdString(element.typeName()));
         for (const auto &reference: element.externalSpecializations())
             add(specializes + QString::fromStdString(reference));
-        for (const auto &reference: element.redefinitions())
-            add(QStringLiteral("redefines ") + QString::fromStdString(reference));
-        if (!element.referencedFeature().empty())
-            add(QStringLiteral("references ") + QString::fromStdString(element.referencedFeature()));
+        // only the words of the graphical BNF (8.2.3.5, relationship-name): defines, defined by, specializes,
+        // specialized by, connect to, subsets, subsetted by, performs, performed by, allocated, allocated to,
+        // satisfy, satisfied by; other relationships (redefines, flows, dependencies, ...) stay lines
+        const QString specializedBy = usage ? QStringLiteral("subsetted by ") : QStringLiteral("specialized by ");
         for (const auto &relationship: Model.relationships()) {
             const bool source = relationship.Source == id ||
                                 std::find(relationship.ExtraSources.begin(), relationship.ExtraSources.end(), id) !=
@@ -6071,49 +6109,18 @@ namespace StructuraSystems::Client {
                                          : nameOf(relationship.Source, relationship.SourceFeature);
             switch (relationship.Kind) {
                 case RelationshipKind::Specialization:
-                    if (source) // only the specializing side (as in the text: no "specialized by")
-                        add(specializes + other);
+                    add((source ? specializes : specializedBy) + other);
                     break;
                 case RelationshipKind::Connection:
                 case RelationshipKind::Interface:
                 case RelationshipKind::Binding:
                     add(QStringLiteral("connect to ") + other);
                     break;
-                case RelationshipKind::Flow:
-                    add((source ? QStringLiteral("flow to ") : QStringLiteral("flow from ")) + other);
-                    break;
-                case RelationshipKind::Message:
-                    add((source ? QStringLiteral("message to ") : QStringLiteral("message from ")) + other);
-                    break;
                 case RelationshipKind::Allocation:
-                    add((source ? QStringLiteral("allocated to ") : QStringLiteral("allocated from ")) + other);
+                    add((source ? QStringLiteral("allocated to ") : QStringLiteral("allocated ")) + other);
                     break;
                 case RelationshipKind::Satisfy:
-                    add((source ? QStringLiteral("satisfies ") : QStringLiteral("satisfied by ")) + other);
-                    break;
-                case RelationshipKind::Verify:
-                    add((source ? QStringLiteral("verifies ") : QStringLiteral("verified by ")) + other);
-                    break;
-                case RelationshipKind::Dependency:
-                    add((source ? QStringLiteral("depends on ") : QStringLiteral("dependency of ")) + other);
-                    break;
-                case RelationshipKind::Exhibit:
-                    add((source ? QStringLiteral("exhibits ") : QStringLiteral("exhibited by ")) + other);
-                    break;
-                case RelationshipKind::Include:
-                    add((source ? QStringLiteral("includes ") : QStringLiteral("included by ")) + other);
-                    break;
-                case RelationshipKind::Frame:
-                    add((source ? QStringLiteral("frames ") : QStringLiteral("framed by ")) + other);
-                    break;
-                case RelationshipKind::Assert:
-                    add((source ? QStringLiteral("asserts ") : QStringLiteral("asserted by ")) + other);
-                    break;
-                case RelationshipKind::Assume:
-                    add((source ? QStringLiteral("assumes ") : QStringLiteral("assumed by ")) + other);
-                    break;
-                case RelationshipKind::Require:
-                    add((source ? QStringLiteral("requires ") : QStringLiteral("required by ")) + other);
+                    add((source ? QStringLiteral("satisfy ") : QStringLiteral("satisfied by ")) + other);
                     break;
                 default:
                     break;
@@ -6274,6 +6281,19 @@ namespace StructuraSystems::Client {
         QVariantList exhibits;     // "exhibit states"
         QVariantList stateActions; // "state actions": entry / do / exit
         QVariantList asserts;      // "assert constraints"
+        // compartments of the graphical BNF (8.2.3.9, 8.2.3.21 - 8.2.3.26)
+        QVariantList individuals;   // individuals-compartment
+        QVariantList timeslices;    // timeslices-compartment
+        QVariantList snapshots;     // snapshots-compartment
+        QVariantList requirements;  // requirements-compartment
+        QVariantList concerns;      // concerns-compartment
+        QVariantList viewpoints;    // viewpoints-compartment
+        QVariantList satisfies;     // satisfies-compartment: the satisfy requirement usages
+        QVariantList stakeholders;  // stakeholders-compartment
+        QVariantList useCases;      // use-cases-compartment
+        QVariantList verifications; // verifications-compartment
+        QVariantList analyses;      // analyses-compartment
+        QVariantList methods;       // verification-methods-compartment
         const bool partLike = composes(element.kind());
         // notations "features" / "ports" = "compartment": the parts / ports of a part as text (table 9)
         const bool partsAsText = partLike && notationApplies(element.id(), QStringLiteral("features")) &&
@@ -6329,11 +6349,19 @@ namespace StructuraSystems::Client {
                 }
                 case ElementKind::OccurrenceUsage:
                     if (!partLike || inherited || partsAsText) {
-                        // "snapshot t0", "timeslice ownership[*]" in an item, port, action, ...
+                        // occurrences-, individuals-, timeslices-, snapshots-compartment (8.2.3.9): the element is
+                        // el-prefix? OccurrenceUsagePrefix usage-cp, the compartment names the portion kind
                         const std::string keyword = childElement.declaredKeyword().value_or("occurrence");
-                        occurrences.append(entry(child, decorate(childElement, QString::fromStdString(keyword) +
-                                                                                QLatin1Char(' ') + mark + usageText(Model, child)) +
-                                                        valueText(childElement)));
+                        const QString text = decorate(childElement, mark + usageText(Model, child)) + valueText(childElement);
+                        if (keyword.find("snapshot") != std::string::npos)
+                            snapshots.append(entry(child, text));
+                        else if (keyword.find("timeslice") != std::string::npos)
+                            timeslices.append(entry(child, text));
+                        else if (std::find(childElement.prefixes().begin(), childElement.prefixes().end(), "individual") !=
+                                 childElement.prefixes().end())
+                            individuals.append(entry(child, text));
+                        else
+                            occurrences.append(entry(child, text));
                     }
                     break;
                 case ElementKind::EnumerationLiteral:
@@ -6431,7 +6459,9 @@ namespace StructuraSystems::Client {
                     subject.append(entry(child, mark + decorate(childElement, usageText(Model, child)) + specializationText(Model, child)));
                     break;
                 case ElementKind::Actor:
-                    actors.append(entry(child, mark + decorate(childElement, usageText(Model, child)) + specializationText(Model, child)));
+                    // actors-compartment / stakeholders-compartment (8.2.3.21)
+                    (childElement.declaredKeyword() == "stakeholder" ? stakeholders : actors)
+                            .append(entry(child, mark + decorate(childElement, usageText(Model, child)) + specializationText(Model, child)));
                     break;
                 case ElementKind::RequirementUsage:
                     if (isObjective(childElement)) {
@@ -6451,19 +6481,33 @@ namespace StructuraSystems::Client {
                         }
                         if (objective.isEmpty())
                             objective.append(entry(child, decorate(childElement, QStringLiteral("objective ") + mark + usageText(Model, child)).trimmed()));
-                    } else if (!partLike && !requirementOwner) {
-                        parts.append(entry(child, QStringLiteral("requirement ") + decorate(childElement, mark + usageText(Model, child))));
+                    } else {
+                        // requirements-, concerns-, viewpoints-, satisfies-compartment (8.2.3.21, 8.2.3.26)
+                        const std::string declared = childElement.declaredKeyword().value_or("");
+                        const QString text = mark + decorate(childElement, usageText(Model, child)) + specializationText(Model, child);
+                        if (declared == "concern")
+                            concerns.append(entry(child, text));
+                        else if (declared == "viewpoint")
+                            viewpoints.append(entry(child, text));
+                        else if (declared == "satisfy requirement")
+                            satisfies.append(entry(child, text));
+                        else if (!partLike && !requirementOwner)
+                            requirements.append(entry(child, text));
                     }
                     break;
                 case ElementKind::UseCaseUsage:
                     if (childElement.declaredKeyword() == "include use case")
                         includes.append(entry(child, mark + decorate(childElement, usageText(Model, child))));
-                    else if (!partLike)
-                        includes.append(entry(child, QStringLiteral("use case ") + decorate(childElement, mark + usageText(Model, child))));
+                    else if (!partLike) // use-cases-compartment (8.2.3.25)
+                        useCases.append(entry(child, mark + decorate(childElement, usageText(Model, child))));
                     break;
                 case ElementKind::VerificationUsage:
-                    if (!partLike)
-                        other.append(entry(child, QStringLiteral("verification ") + decorate(childElement, mark + usageText(Model, child))));
+                    if (!partLike) // verifications-compartment (8.2.3.24)
+                        verifications.append(entry(child, mark + decorate(childElement, usageText(Model, child))));
+                    break;
+                case ElementKind::AnalysisUsage:
+                    if (!partLike) // analyses-compartment (8.2.3.23)
+                        analyses.append(entry(child, mark + decorate(childElement, usageText(Model, child))));
                     break;
                 case ElementKind::CalcDefinition:
                     calcs.append(entry(child, QString::fromStdString(SysMLTextImporter::summarize(Model, child).Display),
@@ -6498,9 +6542,15 @@ namespace StructuraSystems::Client {
                                                                                            : QStringLiteral("import ")) +
                                                 targetText(childElement)));
                     break;
-                case ElementKind::MetadataUsage:
-                    metadata.append(entry(child, metadataText(Model, child)));
+                case ElementKind::MetadataUsage: {
+                    // verification-methods-compartment (8.2.3.24): "metadata VerificationMethod { kind = ... }"
+                    const QString type = QString::fromStdString(childElement.typeName()).section(QStringLiteral("::"), -1);
+                    if (Diagram::isVerificationKind(element.kind()) && type == QLatin1String("VerificationMethod"))
+                        methods.append(entry(child, metadataText(Model, child)));
+                    else
+                        metadata.append(entry(child, metadataText(Model, child)));
                     break;
+                }
                 case ElementKind::ViewUsage:
                     views.append(entry(child, mark + decorate(childElement, usageText(Model, child))));
                     break;
@@ -6598,16 +6648,27 @@ namespace StructuraSystems::Client {
                         names.prepend(QString::fromStdString(Model.element(current).name()));
                     return names.join(QLatin1Char('.'));
                 };
+                // flows-compartment (8.2.3.16): 'message' MessageDeclaration
                 QString label = edgeLabel(relationship);
-                messages.append(entry(element.id(), (label.isEmpty() ? QString() : label + QStringLiteral(": ")) +
+                messages.append(entry(element.id(), QStringLiteral("message ") +
+                                                    (label.isEmpty() ? QString() : label + QStringLiteral(": ")) +
                                                     path(relationship.Source) + QStringLiteral(" \u2192 ") +
                                                     path(relationship.Target)));
             }
         }
         addCompartment(compartments, QStringLiteral("subject"), subject);
-        addCompartment(compartments, requirementOwner ? QStringLiteral("stakeholders") : QStringLiteral("actors"), actors);
+        addCompartment(compartments, QStringLiteral("actors"), actors);
+        addCompartment(compartments, QStringLiteral("stakeholders"), stakeholders);
         addCompartment(compartments, QStringLiteral("objective"), objective);
         addCompartment(compartments, QStringLiteral("include use cases"), includes);
+        addCompartment(compartments, QStringLiteral("requirements"), requirements);
+        addCompartment(compartments, QStringLiteral("concerns"), concerns);
+        addCompartment(compartments, QStringLiteral("viewpoints"), viewpoints);
+        addCompartment(compartments, QStringLiteral("satisfies"), satisfies);
+        addCompartment(compartments, QStringLiteral("use cases"), useCases);
+        addCompartment(compartments, QStringLiteral("verifications"), verifications);
+        addCompartment(compartments, QStringLiteral("verification methods"), methods);
+        addCompartment(compartments, QStringLiteral("analyses"), analyses);
         // in a requirement (table 20): 'require constraints' and 'assume constraints'
         addCompartment(compartments, QStringLiteral("require constraints"), required);
         addCompartment(compartments, QStringLiteral("assume constraints"), assumes);
@@ -6623,8 +6684,11 @@ namespace StructuraSystems::Client {
         addCompartment(compartments, QStringLiteral("items"), items);
         addCompartment(compartments, ends ? QStringLiteral("ends") : QStringLiteral("parts"), parts);
         addCompartment(compartments, QStringLiteral("occurrences"), occurrences);
+        addCompartment(compartments, QStringLiteral("individuals"), individuals);
+        addCompartment(compartments, QStringLiteral("timeslices"), timeslices);
+        addCompartment(compartments, QStringLiteral("snapshots"), snapshots);
         addCompartment(compartments, QStringLiteral("events"), events);
-        addCompartment(compartments, QStringLiteral("messages"), messages);
+        addCompartment(compartments, QStringLiteral("flows"), messages);
         const bool behavior = Diagram::isBehaviorKind(element.kind());
         if (withActions || behavior)
             addCompartment(compartments, QStringLiteral("actions"), actions);

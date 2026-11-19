@@ -5,6 +5,7 @@
 #include "../TestFramework.h"
 #include "QtPrinting.h"
 
+#include <fstream>
 #include <DiagramController.h>
 #include <EdgeRouting.h>
 
@@ -1547,7 +1548,8 @@ TEST_CASE("Interconnection: a part with its parts, items and ports nested, conne
     CHECK(vehicleNode->Rect.contains(view.nodes()->find(engine)->Rect));
     CHECK(tankNode->Rect.contains(view.nodes()->find(fuel)->Rect));
     CHECK(view.nodes()->find(fuel)->Dashed); // ref item
-    CHECK_EQ(view.nodes()->find(fuel)->Keyword, QString("«item»"));
+    // item-ref: item-name-compartment = '«' OccurrenceUsagePrefix 'item' '»' (8.2.3.10), the prefix with "ref"
+    CHECK_EQ(view.nodes()->find(fuel)->Keyword, QString("«ref item»"));
     int connections = 0;
     int flows = 0;
     for (const auto &edge: view.edges()->edges()) {
@@ -1709,7 +1711,7 @@ TEST_CASE("Controller: attributes and ports on package level, all compartments o
     CHECK_EQ(entryTexts(*view.nodes()->find(vehicle), "individuals"), QStringList({QString("part v1")}));
     CHECK_EQ(entryTexts(*view.nodes()->find(vehicle), "snapshots"), QStringList({QString("s1")}));
     const QStringList relationships = entryTexts(*view.nodes()->find(engine), "relationships");
-    CHECK(relationships.contains(QString("satisfies r1")));
+    CHECK(relationships.contains(QString("satisfy r1"))); // relationship-name (8.2.3.5)
     CHECK(relationships.contains(QString("performs drive")));
     CHECK(entryTexts(*view.nodes()->find(drive), "relationships").contains(QString("performed by engine")));
     view.setAllCompartments(false);
@@ -3023,6 +3025,13 @@ TEST_CASE("Notations: relationships compartment instead of lines (8.2.3 'Relatio
     controller.setNotationMode("relationships", "compartment");
     CHECK_EQ(compartmentTexts(*controller.nodes()->find(partDef2)),
              QStringList({"relationships: *defines* part2 | *specializes* PartDef1"}));
+    // the general side too (8.2.3.5: 'specialized by', 'subsetted by')
+    const ElementId partDef1 = model.children(RootId).at(0);
+    const ElementId part1 = model.children(RootId).at(2);
+    CHECK_EQ(compartmentTexts(*controller.nodes()->find(partDef1)),
+             QStringList({"relationships: *defines* part1 | *specialized by* PartDef2"}));
+    CHECK_EQ(compartmentTexts(*controller.nodes()->find(part1)),
+             QStringList({"relationships: *defined by* PartDef1 | *subsetted by* part2"}));
     CHECK_EQ(compartmentTexts(*controller.nodes()->find(part2)),
              QStringList({"relationships: *defined by* PartDef2 | *subsets* part1 | *connect to* part3"}));
     CHECK(edgeOfKind(controller, DiagramTypes::Specialization) == nullptr);
@@ -3105,7 +3114,7 @@ TEST_CASE("Edit dialog: subsets / specializes, ordered / nonunique and the prefi
     for (const auto &compartment: controller.nodes()->find(vehicle)->Compartments)
         for (const auto &value: compartment.toMap().value("entries").toList())
             listed = listed || value.toMap().value("text").toString() ==
-                                       "readonly /dryMass : Real [0..1] ordered nonunique subsets mass, ISQ::mass";
+                                       "constant /dryMass : Real [0..1] ordered nonunique subsets mass, ISQ::mass";
     CHECK(listed);
     // abstract and variation exclude each other; a definition specializes
     values["prefixes"] = "abstract variation";
@@ -3245,4 +3254,75 @@ TEST_CASE("Editor: enum values with name, value and unit, with or without 'enum'
     SemanticModel again;
     CHECK(SysMLTextImporter::importText(text, again).lossless());
     CHECK_EQ(SysMLCodeGenerator().generate(again), text);
+}
+
+TEST_CASE("Individual occurrences as in table 7: keywords, quoted names, individuals of a chosen kind (7.9.4)") {
+    const std::string text = "occurrence def OccurrenceDef1;\n"
+                             "individual def 'OccurrenceDef1-1' :> OccurrenceDef1;\n"
+                             "occurrence occurrence1 : OccurrenceDef1;\n"
+                             "individual 'occurrence1-1' : 'OccurrenceDef1-1' :> occurrence1;\n";
+    SemanticModel model;
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    const auto &nodes = controller.nodes()->nodes();
+    QStringList shown;
+    for (const auto &node: nodes)
+        shown.append(node.Keyword + " " + node.Title);
+    CHECK_EQ(shown, QStringList({"«occurrence def» OccurrenceDef1", "«individual occurrence def» 'OccurrenceDef1-1'",
+                                 "«occurrence» occurrence1 : OccurrenceDef1",
+                                 "«individual occurrence» 'occurrence1-1' : 'OccurrenceDef1-1'"}));
+    int specializations = 0;
+    for (const auto &edge: controller.edges()->edges())
+        specializations += edge.Kind == DiagramTypes::Specialization ? 1 : 0;
+    CHECK_EQ(specializations, 2);
+    // the individual tools: an individual occurrence def / item / part
+    const QString occurrenceDef = controller.addIndividual(DiagramTypes::ToolIndividualDefinition, "occurrence", 900, 600);
+    const QString item = controller.addIndividual(DiagramTypes::ToolIndividual, "item", 1200, 600);
+    const QString part = controller.addIndividual(DiagramTypes::ToolIndividual, "part", 1500, 600);
+    CHECK(!occurrenceDef.isEmpty());
+    CHECK(!part.isEmpty());
+    CHECK(model.element(occurrenceDef.toULongLong()).kind() == ElementKind::OccurrenceDefinition);
+    CHECK(model.element(item.toULongLong()).kind() == ElementKind::ItemUsage);
+    CHECK(model.element(part.toULongLong()).kind() == ElementKind::PartUsage);
+    const std::string generated = SysMLCodeGenerator().generate(model);
+    CHECK(generated.find("individual occurrence def Individual") != std::string::npos);
+    CHECK(generated.find("individual item individual") != std::string::npos);
+    SemanticModel again;
+    CHECK(SysMLTextImporter::importText(generated, again).lossless());
+}
+
+TEST_CASE("Compartments of the graphical BNF: occurrences, requirements, cases and views (8.2.3.9, 8.2.3.21 - 8.2.3.26)") {
+    const std::string text = "item def Container {\n"
+                             "    occurrence o;\n"
+                             "    individual occurrence i;\n"
+                             "    timeslice t;\n"
+                             "    snapshot s;\n"
+                             "}\n"
+                             "requirement def R {\n"
+                             "    subject v;\n"
+                             "    actor a;\n"
+                             "    stakeholder p;\n"
+                             "}\n"
+                             "use case def U {\n"
+                             "    use case inner;\n"
+                             "    analysis study;\n"
+                             "    requirement r;\n"
+                             "    concern c;\n"
+                             "    viewpoint vp;\n"
+                             "}\n";
+    SemanticModel model;
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    const auto titles = [&](ElementId id) {
+        QStringList result;
+        for (const auto &compartment: controller.nodes()->find(id)->Compartments)
+            result.append(compartment.toMap().value("title").toString());
+        return result;
+    };
+    CHECK_EQ(titles(model.children(RootId).at(0)), QStringList({"occurrences", "individuals", "timeslices", "snapshots"}));
+    CHECK_EQ(titles(model.children(RootId).at(1)), QStringList({"subject", "actors", "stakeholders"}));
+    const QStringList cases = titles(model.children(RootId).at(2));
+    for (const char *title: {"requirements", "concerns", "viewpoints", "use cases", "analyses"})
+        CHECK(cases.contains(QString(title)));
+    CHECK_EQ(SysMLCodeGenerator().generate(model), text);
 }

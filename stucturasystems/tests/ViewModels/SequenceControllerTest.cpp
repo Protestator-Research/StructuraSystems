@@ -221,7 +221,8 @@ TEST_CASE("Structure view: occurrences, events, allocations and dependencies") {
     const auto *node = structure.nodes()->find(interaction);
     CHECK(node != nullptr);
     CHECK_EQ(node->Keyword, QString("«occurrence def»"));
-    CHECK_EQ(DiagramNodeModel::entryCount(*node, "messages"), 3);
+    // flows-compartment (8.2.3.16): "message setSpeedMessage of SetSpeed: ..."
+    CHECK_EQ(DiagramNodeModel::entryCount(*node, "flows"), 3);
     const ElementId vehicle = *find(model, interaction, "vehicle");
     const ElementId controller = *find(model, vehicle, "cruiseController");
     const auto *controllerNode = structure.nodes()->find(controller);

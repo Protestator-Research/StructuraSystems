@@ -135,6 +135,8 @@ namespace StructuraSystems::Client {
         Q_INVOKABLE QVariantList variantChoices(qreal x, qreal y) const;
         /// Adds a variant to the variation: a new one of the kind ("item", "part") or the named existing usage.
         Q_INVOKABLE QString addVariant(const QString &variationId, const QString &kind, const QString &existing);
+        /// The individual tools dropped at (x, y): an individual of the kind "occurrence", "item" or "part" (7.9.4).
+        Q_INVOKABLE QString addIndividual(int tool, const QString &kind, qreal x, qreal y);
         /// The kinds a variant of the variation may have (7.6.7); empty: no variation.
         [[nodiscard]] std::vector<Diagram::ElementKind> variantKinds(Diagram::ElementId variation) const;
         /// Why the element cannot go into the new owner as variant of it (a variation holds only variants).
@@ -388,6 +390,8 @@ namespace StructuraSystems::Client {
         DiagramNodeModel *Nodes;
         DiagramEdgeModel *Edges;
         bool Interconnection = false;
+        /// the kind of the individual being dropped (addIndividual)
+        std::optional<Diagram::ElementKind> IndividualKind;
         std::optional<Diagram::ElementId> ContextElement;
         QVariantList Contexts;
 

@@ -322,7 +322,7 @@ Pane {
                       : tile.tool === DiagramTypes.ToolVariant
                       ? qsTr("Drop onto a variation: a new variant (item / part, ...) or a usage declared elsewhere")
                       : tile.tool === DiagramTypes.ToolIndividualDefinition || tile.tool === DiagramTypes.ToolIndividual
-                      ? qsTr("A single, unique thing (individual), e.g. one vehicle with its serial number")
+                      ? qsTr("A single, unique thing (individual), e.g. one vehicle with its serial number: occurrence, item or part")
                       : tile.tool === DiagramTypes.ToolSnapshot || tile.tool === DiagramTypes.ToolTimeslice
                       ? qsTr("Drop onto a part, individual, item or occurrence: a part of its lifetime (snapshot = one instant)")
                       : tile.tool === DiagramTypes.ToolAnalysisDefinition || tile.tool === DiagramTypes.ToolAnalysis

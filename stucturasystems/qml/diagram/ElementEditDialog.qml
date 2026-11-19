@@ -573,8 +573,7 @@ Dialog {
                 CheckBox {
                     required property string modelData
                     objectName: "prefix_" + modelData
-                    // constant: drawn as "readonly" in the compartments (tables 5, 7 of the specification)
-                    text: modelData === "constant" ? "constant (readonly)" : modelData
+                    text: modelData
                     checked: dialog.flags[modelData] === true
                     onToggled: dialog.setFlag(modelData, checked)
                 }

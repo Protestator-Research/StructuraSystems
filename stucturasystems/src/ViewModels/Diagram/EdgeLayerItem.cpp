@@ -295,15 +295,43 @@ namespace StructuraSystems::Client {
                 const auto outline = [&](const DiagramNode &node, const QPointF &towards) {
                     return DiagramGeometry::borderPointTowards(shape(node), towards);
                 };
+                // portion membership (time slices, snapshots, table 7): a line of its own to each portion with its
+                // own symbol at the owner, straight up where the portion lies below the owner
+                const auto portionPath = [&](const DiagramEdge &portion, const DiagramNode &owner, const DiagramNode &part) {
+                    const qreal margin = 12;
+                    const qreal targetX = part.Rect.center().x();
+                    const qreal top = owner.Rect.bottom();
+                    if (targetX >= owner.Rect.left() + margin && targetX <= owner.Rect.right() - margin)
+                        return std::vector<QPointF>{QPointF(targetX, top), QPointF(targetX, part.Rect.top())};
+                    // beside the owner: from its bottom corner, the farther ones further in, each on its own level
+                    const bool left = targetX < owner.Rect.left() + margin;
+                    int index = 0;
+                    for (const auto &other: Edges->edges()) {
+                        if (other.Kind != DiagramTypes::Temporal || other.Source != portion.Source || other.Key == portion.Key)
+                            continue;
+                        const auto *otherNode = Nodes->find(other.Target);
+                        if (!otherNode)
+                            continue;
+                        const qreal otherX = otherNode->Rect.center().x();
+                        if (left ? otherX < targetX : otherX > targetX)
+                            ++index;
+                    }
+                    const qreal attachX = left ? std::min(owner.Rect.left() + margin + index * 14.0, owner.Rect.center().x())
+                                               : std::max(owner.Rect.right() - margin - index * 14.0, owner.Rect.center().x());
+                    const qreal level = std::min(top + (part.Rect.top() - top) / 2.0 + index * 8.0, part.Rect.top() - 6.0);
+                    return std::vector<QPointF>{QPointF(attachX, top), QPointF(attachX, level), QPointF(targetX, level),
+                                                QPointF(targetX, part.Rect.top())};
+                };
                 // tidy lines (structure and behavior views): around the nodes in between, side by side between
                 // the same two nodes; otherwise straight (use cases: from outline to outline)
                 std::vector<QPointF> path;
                 const bool roundShapes = source->Kind == DiagramTypes::UseCaseNode || source->Kind == DiagramTypes::ActorNode ||
                                          target->Kind == DiagramTypes::UseCaseNode || target->Kind == DiagramTypes::ActorNode;
-                const bool tree = edge.Kind == DiagramTypes::Composition || edge.Kind == DiagramTypes::Aggregation ||
-                                  edge.Kind == DiagramTypes::Temporal;
+                const bool tree = edge.Kind == DiagramTypes::Composition || edge.Kind == DiagramTypes::Aggregation;
                 if (edge.Junction != 0) {
                     path = EdgeRouting::routeOf(*Nodes, Edges->edges(), edge); // to the dot of an n-ary relationship
+                } else if (edge.Kind == DiagramTypes::Temporal && Routing && target->Rect.top() > source->Rect.bottom() + 16) {
+                    path = portionPath(edge, *source, *target);
                 } else if (tree && Routing && target->Rect.top() > source->Rect.bottom() + 16) {
                     // decomposition tree: down from the owner, across, down to the part (shared by its siblings)
                     const qreal middle = (source->Rect.bottom() + target->Rect.top()) / 2.0;

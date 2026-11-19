@@ -57,6 +57,14 @@ FocusScope {
         if (local.x < 0 || local.y < 0 || local.x > flick.width || local.y > flick.height)
             return
         const point = world.mapFromItem(null, sceneX, sceneY)
+        if (tool === DiagramTypes.ToolIndividualDefinition || tool === DiagramTypes.ToolIndividual) {
+            // an individual occurrence, item or part (7.9.4, table 7)
+            individualMenu.tool = tool
+            individualMenu.point = point
+            const at = canvas.mapFromItem(world, point.x, point.y)
+            individualMenu.popup(canvas, at.x, at.y)
+            return
+        }
         if (tool === DiagramTypes.ToolVariant) {
             // a new variant of a fitting kind, or a usage declared elsewhere ("variant part1;", 7.6.7)
             const choices = controller.variantChoices(point.x, point.y)
@@ -411,6 +419,30 @@ FocusScope {
     }
 
     // ---------------------------------------------------------------- menus and dialogs
+    // the individual tools: which kind of individual
+    Menu {
+        id: individualMenu
+        objectName: "individualMenu"
+        property int tool: 0
+        property point point
+        readonly property bool definition: tool === DiagramTypes.ToolIndividualDefinition
+
+        Repeater {
+            model: ["occurrence", "item", "part"]
+            MenuItem {
+                required property string modelData
+                text: "individual " + modelData + (individualMenu.definition ? " def" : "")
+                onTriggered: {
+                    const added = canvas.controller.addIndividual(individualMenu.tool, modelData, individualMenu.point.x,
+                                                                  individualMenu.point.y)
+                    canvas.forceActiveFocus()
+                    if (added.length > 0)
+                        editDialog.openFor(added) // name, type / specialization
+                }
+            }
+        }
+    }
+
     // the variant tool on a variation: which variant
     Menu {
         id: variantMenu
