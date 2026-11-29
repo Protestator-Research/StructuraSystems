@@ -193,6 +193,8 @@ qt_add_executable(DocumentProvenanceTests
         ${SRC}/Models/Libraries/WorkspaceConfig.cpp
         ${SRC}/Models/Parser/StructuraSystemsParser.cpp
         ${SRC}/Models/Parser/Markdown/MarkdownParser.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h     
         ${CMARK_SOURCES})
 
 target_include_directories(DocumentProvenanceTests PRIVATE $<TARGET_PROPERTY:Qt6::Qml,INTERFACE_INCLUDE_DIRECTORIES>)
@@ -201,7 +203,8 @@ target_link_libraries(DocumentProvenanceTests PRIVATE
         Qt6::Core
         Qt6::Test
         yaml-cpp::yaml-cpp
-        sysmllib::sysmllib)
+        sysmllib::sysmllib
+        md4c::md4c)
 
 add_test(NAME DocumentProvenanceTests COMMAND DocumentProvenanceTests)
 set_tests_properties(DocumentProvenanceTests PROPERTIES TIMEOUT 120)
@@ -224,6 +227,8 @@ qt_add_executable(DocumentOutlineTests
         ${SRC}/Models/Libraries/WorkspaceConfig.cpp
         ${SRC}/Models/Parser/StructuraSystemsParser.cpp
         ${SRC}/Models/Parser/Markdown/MarkdownParser.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h
         ${CMARK_SOURCES})
 
 target_include_directories(DocumentOutlineTests PRIVATE $<TARGET_PROPERTY:Qt6::Qml,INTERFACE_INCLUDE_DIRECTORIES>)
@@ -232,7 +237,8 @@ target_link_libraries(DocumentOutlineTests PRIVATE
         Qt6::Core
         Qt6::Test
         yaml-cpp::yaml-cpp
-        sysmllib::sysmllib)
+        sysmllib::sysmllib
+        md4c::md4c)
 
 add_test(NAME DocumentOutlineTests COMMAND DocumentOutlineTests)
 set_tests_properties(DocumentOutlineTests PROPERTIES TIMEOUT 120)
@@ -241,7 +247,9 @@ set_tests_properties(DocumentOutlineTests PROPERTIES TIMEOUT 120)
 qt_add_executable(CodeEditAssistTests
         tst_CodeEditAssist.cpp
         ${SRC}/ViewModels/CodeEditAssist.cpp
-        ${SRC}/ViewModels/CodeEditAssist.h)
+        ${SRC}/ViewModels/CodeEditAssist.h
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h)
 
 # Only the headers of QtQml are needed for the QML registration macros, see OnlineDocumentTests.
 target_include_directories(CodeEditAssistTests PRIVATE $<TARGET_PROPERTY:Qt6::Qml,INTERFACE_INCLUDE_DIRECTORIES>)
@@ -260,7 +268,9 @@ qt_add_executable(CompletionEngineTests
         ${SRC}/ViewModels/CompletionEngine.cpp
         ${SRC}/ViewModels/CompletionEngine.h
         ${SRC}/ViewModels/LanguageKeywords.cpp
-        ${SRC}/ViewModels/LanguageKeywords.h)
+        ${SRC}/ViewModels/LanguageKeywords.h
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h)
 
 target_link_libraries(CompletionEngineTests PRIVATE
         Qt6::Core
@@ -295,6 +305,8 @@ qt_add_executable(StandardFormatTests
         ${SRC}/Services/PagedRequest.cpp
         ${SRC}/Services/entities/DigitalTwin.cpp
         ${SRC}/Services/entities/DigitalTwinRequest.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h
         ${CMARK_SOURCES})
 
 target_link_libraries(StandardFormatTests PRIVATE
@@ -313,7 +325,9 @@ qt_add_executable(NameIndexStageTests
         ${SRC}/ViewModels/CompletionEngine.cpp
         ${SRC}/ViewModels/CompletionEngine.h
         ${SRC}/ViewModels/LanguageKeywords.cpp
-        ${SRC}/ViewModels/LanguageKeywords.h)
+        ${SRC}/ViewModels/LanguageKeywords.h
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h)
 
 target_link_libraries(NameIndexStageTests PRIVATE
         Qt6::Core
@@ -346,6 +360,8 @@ qt_add_executable(DocumentMergeTests
         ${SRC}/Services/PagedRequest.cpp
         ${SRC}/Services/entities/DigitalTwin.cpp
         ${SRC}/Services/entities/DigitalTwinRequest.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h
         ${CMARK_SOURCES})
 
 target_link_libraries(DocumentMergeTests PRIVATE
