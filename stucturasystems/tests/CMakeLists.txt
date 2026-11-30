@@ -299,3 +299,16 @@ target_link_libraries(LibraryWarmUpStatusTests PRIVATE
         sysmllib::sysmllib)
 
 add_test(NAME LibraryWarmUpStatusTests COMMAND LibraryWarmUpStatusTests)
+
+# The list of the recently opened projects: order, de-duplication, the cap, persistence in an INI file.
+qt_add_executable(RecentProjectsTests
+        tst_RecentProjects.cpp
+        ${SRC}/ViewModels/RecentProjectsModel.cpp
+        ${SRC}/ViewModels/RecentProjectsModel.h)
+
+target_link_libraries(RecentProjectsTests PRIVATE
+        Qt6::Core
+        Qt6::Qml
+        Qt6::Test)
+
+add_test(NAME RecentProjectsTests COMMAND RecentProjectsTests)

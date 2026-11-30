@@ -10,8 +10,8 @@ Item {
     id: view
 
     property DocumentModel document
-    /** No editing while a background job (commit, upload, parse) works on the same elements or an older commit is shown. */
-    readonly property bool locked: AppController.busy || (document !== null && document.detached)
+    /** No editing while a background job (commit, upload, parse) works on the same elements, an older commit is shown or the document is read-only. */
+    readonly property bool locked: AppController.busy || (document !== null && (document.detached || document.readOnly))
     readonly property int sideMargin: 24
 
     property int _pendingEditRow: -1

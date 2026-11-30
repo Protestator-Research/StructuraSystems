@@ -102,6 +102,7 @@ QtObject {
     readonly property url iconMoveDown: "qrc:/icons/arrows/UpGreen"
     readonly property url iconWarning: _ui + "3032829-user-interface/png/002-alert.png"
     readonly property url iconError: _ui + "3032829-user-interface/png/013-alert.png"
+    readonly property url iconQuickstart: _ui + "4622503-user-interface/png/012-open book.png"
     readonly property url iconInfo: _cloud + "029-info.png"
     readonly property url iconCheck: _cloud + "031-check.png"
     readonly property url iconBack: "qrc:/icons/arrows/StepBack"

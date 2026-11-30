@@ -10,6 +10,7 @@ This Software part will be further extended with additional features. Stay tuned
 
 The desktop app is a Qt Quick / Material Design application (light, dark or system theme).
 
+- **Start page**: shown while no project is open; quick actions (open folder or files, new project), the recent projects (folders, files and online projects) and a Quickstart document that is also reachable with Help in the navigation rail.
 - **Explorer**: projects of the working folder (`.md`, `.sysml`, `.kerml`, ...) with a live filter; double-click or Enter opens a project.
 - **Online**: connect to a SysML v2 server, browse, open, commit and create online projects; upload local projects.
 - **Digital twins**: wizard that creates a digital twin from selected elements of an online project.
@@ -27,7 +28,7 @@ The desktop app is a Qt Quick / Material Design application (light, dark or syst
 | F5 | Parse and check current document |
 | Ctrl+W | Close current document |
 | Ctrl+, | Settings |
-| Ctrl+Q | Quit |
+| Alt+F4 (Windows), Ctrl+Q (Linux, macOS) | Quit |
 | Ctrl+Enter / Esc | Apply / cancel editing of a card |
 
 ## Licensing

@@ -51,6 +51,7 @@ set(SOURCES
         src/Models/Parser/Markdown/CommonmarkParser/xml.c
         resources/Resources.qrc
         ../packaging/icons/appicon.qrc
+        docs/Docs.qrc
         src/Models/Libraries/CodeScanner.cpp
         src/Models/Libraries/CodeScanner.h
         src/Models/Libraries/DocumentWorkspace.cpp
@@ -95,6 +96,7 @@ qt_add_qml_module(StructuraSystems
         QML_FILES
             qml/Main.qml
             qml/Theme.qml
+            qml/components/ActionCard.qml
             qml/components/BranchChip.qml
             qml/components/DialogFooter.qml
             qml/components/Icon.qml
@@ -122,6 +124,7 @@ qt_add_qml_module(StructuraSystems
             qml/views/ExplorerPane.qml
             qml/views/OnlinePane.qml
             qml/views/ProblemsSheet.qml
+            qml/views/StartPage.qml
             qml/views/StatusBar.qml
             qml/dialogs/AboutDialog.qml
             qml/dialogs/AddUsageDialog.qml
@@ -150,6 +153,8 @@ qt_add_qml_module(StructuraSystems
             src/ViewModels/AppController.h
             src/ViewModels/BranchListModel.cpp
             src/ViewModels/BranchListModel.h
+            src/ViewModels/RecentProjectsModel.cpp
+            src/ViewModels/RecentProjectsModel.h
             src/ViewModels/CommitHistoryModel.cpp
             src/ViewModels/CommitHistoryModel.h
             src/ViewModels/DigitalTwinProjectModel.cpp

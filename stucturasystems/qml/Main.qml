@@ -17,7 +17,7 @@ ApplicationWindow {
     readonly property bool canParse: doc !== null && !busy
     readonly property bool canCommit: doc !== null && doc.isOnline && AppController.connected && !busy && !doc.detached
     readonly property bool isOnlineDoc: doc !== null && doc.isOnline
-    readonly property bool canUpload: doc !== null && !doc.isOnline && AppController.connected && !busy
+    readonly property bool canUpload: doc !== null && !doc.isOnline && !doc.readOnly && AppController.connected && !busy
 
     /** 0 explorer, 1 online, 2 digital twins */
     property int destination: 0
@@ -494,6 +494,7 @@ ApplicationWindow {
             currentIndex: root.destination
             panelOpen: root.panelOpen
             onDestinationClicked: index => root.selectDestination(index)
+            onQuickstartClicked: AppController.openQuickstart()
             onAboutClicked: aboutDialog.open()
             onSettingsClicked: settingsDialog.open()
         }
@@ -885,29 +886,12 @@ ApplicationWindow {
                             }
                         }
 
-                        EmptyState {
+                        StartPage {
                             anchors.fill: parent
                             visible: root.doc === null
-                            iconSource: Theme.iconProject
-                            iconSize: 72
-                            title: qsTr("No project open")
-                            text: qsTr("Open a folder or file to start modeling, or create a new project. "
-                                       + "Double-click a project in the explorer to open it.")
-
-                            Button {
-                                text: qsTr("Open folder")
-                                highlighted: true
-                                icon.source: Theme.iconFolder
-                                icon.color: "transparent"
-                                onClicked: root.openFolder()
-                            }
-                            Button {
-                                text: qsTr("New project")
-                                flat: true
-                                icon.source: Theme.iconNewProject
-                                icon.color: "transparent"
-                                onClicked: root.newProject(false)
-                            }
+                            onOpenFolderRequested: root.openFolder()
+                            onOpenFilesRequested: root.openFiles()
+                            onNewProjectRequested: root.newProject(false)
                         }
                     }
                 }

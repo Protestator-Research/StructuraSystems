@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <vector>
+#include <QFileInfo>
 #include <QHash>
 #include <QList>
 #include <QObject>
@@ -38,6 +39,7 @@ namespace StructuraSystems::Client {
     class OpenDocumentsModel;
     class ProblemListModel;
     class ProjectItemModel;
+    class RecentProjectsModel;
     class RemoteLibraries;
     class RemoteUsageModel;
     struct RemoteConnection;
@@ -68,6 +70,7 @@ namespace StructuraSystems::Client {
         Q_MOC_INCLUDE("LocalProjectTreeModel.h")
         Q_MOC_INCLUDE("OpenDocumentsModel.h")
         Q_MOC_INCLUDE("ProblemListModel.h")
+        Q_MOC_INCLUDE("RecentProjectsModel.h")
         Q_MOC_INCLUDE("SettingsController.h")
         Q_MOC_INCLUDE("../Models/ItemModels/ProjectItemModel.h")
         Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
@@ -79,6 +82,8 @@ namespace StructuraSystems::Client {
         Q_PROPERTY(StructuraSystems::Client::LocalProjectTreeModel *localProjectTree READ localProjectTree CONSTANT)
         Q_PROPERTY(StructuraSystems::Client::ProjectItemModel *onlineProjects READ onlineProjects CONSTANT)
         Q_PROPERTY(StructuraSystems::Client::DigitalTwinProjectModel *digitalTwinProjects READ digitalTwinProjects CONSTANT)
+        /** The recently opened folders, files and online projects, shown on the start page. */
+        Q_PROPERTY(StructuraSystems::Client::RecentProjectsModel *recentProjects READ recentProjects CONSTANT)
         Q_PROPERTY(bool twinsLoading READ twinsLoading NOTIFY twinsLoadingChanged)
         Q_PROPERTY(StructuraSystems::Client::OpenDocumentsModel *documents READ documents CONSTANT)
         Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
@@ -127,6 +132,7 @@ namespace StructuraSystems::Client {
         [[nodiscard]] LocalProjectTreeModel *localProjectTree() const;
         [[nodiscard]] ProjectItemModel *onlineProjects() const;
         [[nodiscard]] DigitalTwinProjectModel *digitalTwinProjects() const;
+        [[nodiscard]] RecentProjectsModel *recentProjects() const;
         /** True while the digital twins are loaded. Independent of busy, the twins are loaded in the background. */
         [[nodiscard]] bool twinsLoading() const;
         [[nodiscard]] OpenDocumentsModel *documents() const;
@@ -155,6 +161,19 @@ namespace StructuraSystems::Client {
         Q_INVOKABLE void openFiles(const QList<QUrl> &files);
         Q_INVOKABLE void openLocalProject(int row);
         Q_INVOKABLE void openOnlineProject(int row);
+        /**
+         * Opens an entry of recentProjects: a folder is loaded, a file is opened as local project, an online project is opened
+         * (the connection to the configured server is made first if needed). Entries that cannot be opened any more are
+         * reported and, if they are gone for good, removed from the list.
+         * @param row Row of recentProjects.
+         */
+        Q_INVOKABLE void openRecent(int row);
+        /**
+         * Opens the built-in Quickstart (":/docs/Quickstart.md") as a read-only document in a tab; if it is open already, its
+         * tab is shown. The document is not a local project: it is not listed, not saved, not uploaded and not recorded as
+         * a recent project.
+         */
+        Q_INVOKABLE void openQuickstart();
         Q_INVOKABLE void closeDocument(int index);
         /** @return true if the local project of the given row of localProjects is open as a document. */
         [[nodiscard]] Q_INVOKABLE bool isLocalProjectOpen(int row) const;
@@ -285,6 +304,9 @@ namespace StructuraSystems::Client {
     private:
         template<typename Result, typename Work, typename Done>
         bool runAsync(const QString &description, Work work, Done done);
+        /** As above, @p failed is called (after the notification) if the work failed; @p done is not called then. */
+        template<typename Result, typename Work, typename Done, typename Failed>
+        bool runAsync(const QString &description, Work work, Done done, Failed failed);
 
         void setBusy(bool busy);
         void setConnected(bool connected);
@@ -301,6 +323,17 @@ namespace StructuraSystems::Client {
          */
         void loadFile(const QString &filePath, const QString &folder, const QString &name);
         void openLocalProjectByName(const QString &name);
+        /**
+         * The name under which loadFolder() listed a file of the loaded folder (its path relative to the folder, for example "sub/a.md").
+         * @return The name, or an empty string if no folder is loaded, the file lies outside of it, or no project of that name is listed
+         *         (for example a file created after the folder was loaded).
+         */
+        QString listedNameInLoadedFolder(const QFileInfo &info) const;
+        /**
+         * Opens the online project of a recent entry from the list of the online projects (which has to be loaded).
+         * @param serverAddress Server of the entry, used to remove it if the project does not exist any more.
+         */
+        void openRecentOnlineProject(const QString &projectId, const QString &serverAddress);
         void openDocument(const QString &key, DocumentModel *document);
         /** Parses a document. @param automatic true for the run that follows a download of project usages (no message if busy). */
         void parseDocument(DocumentModel *document, bool automatic);
@@ -358,6 +391,8 @@ namespace StructuraSystems::Client {
          */
         QString CacheKey;
         QString ConnectedKey;
+        /** Address of the server the live connection goes to (empty if not connected); recent online entries are recorded under it. */
+        QString ConnectedServer;
         /** True until the first connection: then the cache follows the address in the settings, afterwards the address that was connected. */
         bool CacheFollowsSettings = true;
         bool RemoteBusy = false;               ///< A download or a refresh of the usages uses the connection of RemoteConnectionHolder
@@ -378,6 +413,13 @@ namespace StructuraSystems::Client {
         ProblemListModel *Problems;
         BranchListModel *Branches;
         CommitHistoryModel *CommitHistory;
+        RecentProjectsModel *RecentProjects;
+        /**
+         * Online project (and its server) that openRecent() opens as soon as the connection it started is established.
+         * Cleared in every outcome of that connection attempt (see connectToBackend()).
+         */
+        QString PendingRecentProjectId;
+        QString PendingRecentServer;
 
         int CurrentIndex = -1;
         QPointer<DocumentModel> CurrentDocument;

@@ -14,6 +14,7 @@ Pane {
     property bool panelOpen: true
 
     signal destinationClicked(int index)
+    signal quickstartClicked()
     signal aboutClicked()
     signal settingsClicked()
 
@@ -49,6 +50,12 @@ Pane {
             onClicked: control.destinationClicked(2)
         }
         Item { Layout.fillHeight: true }
+        NavRailItem {
+            Layout.fillWidth: true
+            text: qsTr("Help")
+            iconSource: Theme.iconQuickstart
+            onClicked: control.quickstartClicked()
+        }
         NavRailItem {
             Layout.fillWidth: true
             text: qsTr("About")

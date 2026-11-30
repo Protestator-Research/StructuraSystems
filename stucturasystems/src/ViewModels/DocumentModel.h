@@ -73,6 +73,8 @@ namespace StructuraSystems::Client {
         Q_PROPERTY(bool modified READ modified NOTIFY modifiedChanged)
         Q_PROPERTY(bool isOnline READ isOnline NOTIFY identityChanged)
         Q_PROPERTY(bool isLocalFile READ isLocalFile CONSTANT)
+        /** True for a built-in document (the Quickstart) that cannot be edited or saved. Set before the document is opened. */
+        Q_PROPERTY(bool readOnly READ readOnly CONSTANT)
         Q_PROPERTY(int count READ count NOTIFY countChanged)
         Q_PROPERTY(QString projectId READ projectId NOTIFY identityChanged)
         Q_PROPERTY(QString commitId READ commitId NOTIFY identityChanged)
@@ -119,6 +121,7 @@ namespace StructuraSystems::Client {
         [[nodiscard]] bool modified() const;
         [[nodiscard]] bool isOnline() const;
         [[nodiscard]] bool isLocalFile() const;
+        [[nodiscard]] bool readOnly() const;
         [[nodiscard]] int count() const;
         [[nodiscard]] QString projectId() const;
         [[nodiscard]] QString commitId() const;
@@ -140,12 +143,18 @@ namespace StructuraSystems::Client {
 
         // ---- C++ API used by AppController ----
 
+        /**
+         * Marks the document as read-only: it can neither be edited nor saved, is neither a local file nor online, and never
+         * becomes modified. Only to be called before the document is opened (the property is constant).
+         */
+        void setReadOnly(bool readOnly);
+
         [[nodiscard]] std::shared_ptr<SysMLv2::REST::Project> getProject() const;
         [[nodiscard]] std::shared_ptr<SysMLv2::REST::Commit> getCommit() const;
 
         /**
          * Writes the elements to <basePath>/<project name>. Resets the modified flag on success.
-         * @return true if the target file exists after writing.
+         * @return true if the target file exists after writing, false for a read-only document (nothing is written).
          */
         bool save(const QString &basePath);
 
@@ -220,7 +229,7 @@ namespace StructuraSystems::Client {
          */
         bool replaceContent(std::shared_ptr<SysMLv2::REST::Commit> commit, std::vector<std::shared_ptr<KerML::Entities::Element>> elements);
 
-        /** Takes over project and commit created on the backend by an upload of this local document. */
+        /** Takes over project and commit created on the backend by an upload of this local document. Has no effect on a read-only document. */
         void applyUpload(std::shared_ptr<SysMLv2::REST::Project> project, std::shared_ptr<SysMLv2::REST::Commit> commit);
 
         /** Normalizes arbitrary language strings of elements to "Markdown", "YAML", "SysMLv2" or "KerML". */
@@ -272,6 +281,7 @@ namespace StructuraSystems::Client {
         bool Modified = false;
         bool IsOnline = false;
         bool IsLocalFile = false;
+        bool ReadOnly = false;
         QString BranchId;
         QString BranchName;
         bool Detached = false;

@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/docs">
+        <file>Quickstart.md</file>
+    </qresource>
+</RCC>

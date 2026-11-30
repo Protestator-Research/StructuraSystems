@@ -49,6 +49,7 @@
 #include "LocalProjectTreeModel.h"
 #include "OpenDocumentsModel.h"
 #include "ProblemListModel.h"
+#include "RecentProjectsModel.h"
 #include "SettingsController.h"
 #include "../Models/ItemModels/ProjectItemModel.h"
 #include "../Models/Libraries/CodeScanner.h"
@@ -247,6 +248,7 @@ namespace StructuraSystems::Client {
         Problems(new ProblemListModel(this)),
         Branches(new BranchListModel(this)),
         CommitHistory(new CommitHistoryModel(this)),
+        RecentProjects(new RecentProjectsModel(this)),
         StatusText(tr("Ready")) {
         WarmUpStatus = new LibraryWarmUpStatus(this);
         Settings->initWithDefaultsIfEmpty();
@@ -329,6 +331,7 @@ namespace StructuraSystems::Client {
     LocalProjectTreeModel *AppController::localProjectTree() const { return LocalProjectTree; }
     ProjectItemModel *AppController::onlineProjects() const { return OnlineProjects; }
     DigitalTwinProjectModel *AppController::digitalTwinProjects() const { return DigitalTwinProjects; }
+    RecentProjectsModel *AppController::recentProjects() const { return RecentProjects; }
     bool AppController::twinsLoading() const { return TwinsLoading; }
     OpenDocumentsModel *AppController::documents() const { return Documents; }
     int AppController::currentIndex() const { return CurrentIndex; }
@@ -448,6 +451,11 @@ namespace StructuraSystems::Client {
 
     template<typename Result, typename Work, typename Done>
     bool AppController::runAsync(const QString &description, Work work, Done done) {
+        return runAsync<Result>(description, std::move(work), std::move(done), []() {});
+    }
+
+    template<typename Result, typename Work, typename Done, typename Failed>
+    bool AppController::runAsync(const QString &description, Work work, Done done, Failed failed) {
         if (Busy) {
             emitNotify(2, tr("Another operation is still running. Please wait until it has finished."));
             return false;
@@ -471,11 +479,12 @@ namespace StructuraSystems::Client {
         };
 
         // The continuation runs in the thread of "this", i.e. the GUI thread, and is dropped if "this" is destroyed.
-        QtConcurrent::run(std::move(wrapped)).then(this, [this, description, done = std::move(done)](Outcome<Result> outcome) mutable {
+        QtConcurrent::run(std::move(wrapped)).then(this, [this, description, done = std::move(done), failed = std::move(failed)](Outcome<Result> outcome) mutable {
             setBusy(false);
             if (!outcome.Error.isEmpty()) {
                 setStatusText(tr("%1 failed").arg(description));
                 emitNotify(3, tr("%1 failed.").arg(description), outcome.Error);
+                failed();
                 return;
             }
             setStatusText(tr("Ready"));
@@ -520,6 +529,10 @@ namespace StructuraSystems::Client {
         // Saving and creating projects is relative to the working directory, so it follows the opened folder.
         Settings->setWorkingDirectory(path);
         Settings->save();
+
+        const auto absolutePath = QDir(path).absolutePath();
+        const auto title = QFileInfo(absolutePath).fileName();
+        RecentProjects->add(RecentProjectsModel::Folder, title.isEmpty() ? absolutePath : title, absolutePath);
     }
 
     void AppController::loadFolder(const QString &folder) {
@@ -590,6 +603,12 @@ namespace StructuraSystems::Client {
             if (path.isEmpty())
                 continue;
             const QFileInfo info(path);
+            // A file of the loaded folder is already listed under its relative name: the same file must not become a second project.
+            const auto listedName = listedNameInLoadedFolder(info);
+            if (!listedName.isEmpty()) {
+                openLocalProjectByName(listedName);
+                continue;
+            }
             const auto name = info.fileName();
 
             bool known = false;
@@ -601,6 +620,20 @@ namespace StructuraSystems::Client {
                 loadFile(info.absoluteFilePath(), info.absolutePath(), name);
             openLocalProjectByName(name);
         }
+    }
+
+    QString AppController::listedNameInLoadedFolder(const QFileInfo &info) const {
+        if (LoadedFolder.isEmpty())
+            return {};
+        const QDir folder(LoadedFolder);
+        const auto relative = folder.relativeFilePath(info.absoluteFilePath());
+        if (relative == QStringLiteral("..") || relative.startsWith(QStringLiteral("../")) || QDir::isAbsolutePath(relative)
+            || QDir::cleanPath(LocalFolders.value(relative)) != QDir::cleanPath(folder.absolutePath()))
+            return {};
+        for (const auto &project : LocalProjects->getProjects())
+            if (project != nullptr && project->getName() == relative.toStdString())
+                return relative;
+        return {};
     }
 
     void AppController::openLocalProjectByName(const QString &name) {
@@ -713,7 +746,11 @@ namespace StructuraSystems::Client {
 
         try {
             const auto &project = projects[row];
-            const auto key = QStringLiteral("local:") + QString::fromStdString(project->getName());
+            const auto name = QString::fromStdString(project->getName());
+            const auto key = QStringLiteral("local:") + name;
+            // Same file as saveCurrent() writes: the folder of the project (the working directory for an unknown one) and the name.
+            const auto filePath = QFileInfo(QDir(LocalFolders.value(name, Settings->workingDirectory())).filePath(name)).absoluteFilePath();
+            RecentProjects->add(RecentProjectsModel::File, QFileInfo(name).fileName(), filePath);
             const int existing = Documents->indexOfKey(key);
             if (existing >= 0) {
                 updateCurrentDocument(existing);
@@ -791,6 +828,7 @@ namespace StructuraSystems::Client {
             closeDocument(openIndex);
         LocalProjects->removeProjectAt(row);
         LocalFolders.remove(name);
+        RecentProjects->removeEntry(RecentProjectsModel::File, QFileInfo(filePath).absoluteFilePath());
         emitNotify(1, tr("Project %1 moved to the recycle bin.").arg(name));
     }
 
@@ -865,6 +903,10 @@ namespace StructuraSystems::Client {
         const auto document = CurrentDocument;
         if (!document)
             return;
+        if (document->readOnly()) {
+            emitNotify(2, tr("The Quickstart is read-only and cannot be saved."));
+            return;
+        }
         if (!document->isLocalFile()) {
             emitNotify(2, tr("Online projects are stored with a commit, not as file."));
             return;
@@ -1404,6 +1446,7 @@ namespace StructuraSystems::Client {
             return;
         }
 
+        // A recent online project waits for this connection (openRecent()): it is opened after the connect, and forgotten if it fails.
         runAsync<ConnectResult>(tr("Connecting to backend"),
             [serverPath, username, password]() {
                 ConnectResult result;
@@ -1418,6 +1461,7 @@ namespace StructuraSystems::Client {
                 // The libraries of the project usages are cached per server: the one this connection goes to.
                 CacheFollowsSettings = false;
                 ConnectedKey = serverKey(QString::fromStdString(serverPath));
+                ConnectedServer = QString::fromStdString(serverPath);
                 updateRemoteCacheDirectory(QString::fromStdString(serverPath));
                 setConnected(true);
                 populateOnlineProjects(result.Projects);
@@ -1425,6 +1469,16 @@ namespace StructuraSystems::Client {
                 loadHistory();
                 setStatusText(tr("Connected to %1").arg(Settings->serverPath()));
                 emitNotify(1, tr("Connected to the backend."));
+
+                // Busy is already reset when this runs (see runAsync), so the project can be opened right away.
+                const auto pendingId = std::exchange(PendingRecentProjectId, QString());
+                const auto pendingServer = std::exchange(PendingRecentServer, QString());
+                if (!pendingId.isEmpty())
+                    openRecentOnlineProject(pendingId, pendingServer);
+            },
+            [this]() {
+                PendingRecentProjectId.clear();
+                PendingRecentServer.clear();
             });
     }
 
@@ -1435,6 +1489,7 @@ namespace StructuraSystems::Client {
         }
         BackendConnection.reset();
         ConnectedKey.clear();
+        ConnectedServer.clear();
         cancelDigitalTwinLoading();
         clearHistory();
         OnlineProjects->clear();
@@ -1470,13 +1525,14 @@ namespace StructuraSystems::Client {
                 service->deleteProject(projectId);
                 return service->getAllProjects();
             },
-            [this, idText, name](ProjectList remaining) {
+            [this, idText, name, server = ConnectedServer](ProjectList remaining) {
                 const int openIndex = Documents->indexOfKey(QStringLiteral("online:") + idText);
                 if (openIndex >= 0)
                     closeDocument(openIndex);
                 if (HistoryProjectId == idText)
                     clearHistory();
                 populateOnlineProjects(remaining);
+                RecentProjects->removeEntry(RecentProjectsModel::Online, server, idText);
                 emitNotify(1, tr("Online project %1 deleted.").arg(name));
             });
     }
@@ -1527,8 +1583,10 @@ namespace StructuraSystems::Client {
                 content.Elements = std::move(state.Elements);
                 return content;
             },
-            [this, key](OnlineProjectContent content) {
+            [this, key, server = ConnectedServer](OnlineProjectContent content) {
                 try {
+                    RecentProjects->add(RecentProjectsModel::Online, QString::fromStdString(content.Project->getName()), server,
+                                        uuidText(content.Project->getId()));
                     // The document could have been opened in the meantime.
                     const int existing = Documents->indexOfKey(key);
                     if (existing >= 0) {
@@ -1542,6 +1600,142 @@ namespace StructuraSystems::Client {
                     emitNotify(3, tr("Could not open the project."), QString::fromUtf8(ex.what()));
                 }
             });
+    }
+
+    void AppController::openRecent(int row) {
+        const auto entry = RecentProjects->entryAt(row);
+        if (entry.Location.isEmpty())
+            return;
+
+        switch (entry.EntryKind) {
+            case RecentProjectsModel::Folder:
+                if (!QDir(entry.Location).exists()) {
+                    emitNotify(2, tr("The folder does not exist any more."), entry.Location);
+                    RecentProjects->removeEntry(entry.EntryKind, entry.Location);
+                    return;
+                }
+                openFolder(QUrl::fromLocalFile(entry.Location));
+                return;
+
+            case RecentProjectsModel::File: {
+                const QFileInfo info(entry.Location);
+                if (!info.isFile()) {
+                    emitNotify(2, tr("The file does not exist any more."), entry.Location);
+                    RecentProjects->removeEntry(entry.EntryKind, entry.Location);
+                    return;
+                }
+                // A file of the loaded folder is already in the project list, under its path relative to the folder.
+                const auto listedName = listedNameInLoadedFolder(info);
+                if (!listedName.isEmpty()) {
+                    openLocalProjectByName(listedName);
+                    return;
+                }
+                // openFiles() matches projects by their bare file name: a listed project of that name may be another file.
+                const auto fileName = info.fileName();
+                bool listed = false;
+                for (const auto &project : LocalProjects->getProjects())
+                    if (project != nullptr && project->getName() == fileName.toStdString())
+                        listed = true;
+                if (listed) {
+                    if (QDir::cleanPath(LocalFolders.value(fileName)) == QDir::cleanPath(info.absolutePath())) {
+                        openLocalProjectByName(fileName);
+                    } else {
+                        emitNotify(2, tr("Another file named %1 is already listed in the explorer. Open the folder of this file instead.").arg(fileName),
+                                   info.absoluteFilePath());
+                    }
+                    return;
+                }
+                openFiles({QUrl::fromLocalFile(info.absoluteFilePath())});
+                return;
+            }
+
+            case RecentProjectsModel::Online: {
+                // Projects are found by their id on the server of the live connection; without one, on the server of the settings
+                // (the connection to be made goes to that one).
+                if (Connected) {
+                    if (serverKey(entry.Location) != ConnectedKey) {
+                        emitNotify(2, tr("The project %1 belongs to another server than the connected one. Disconnect first.").arg(entry.Title), entry.Location);
+                        return;
+                    }
+                    openRecentOnlineProject(entry.ProjectId, entry.Location);
+                    return;
+                }
+                if (serverKey(entry.Location) != serverKey(Settings->serverPath())) {
+                    emitNotify(2, tr("The project %1 belongs to another server than the one configured in the settings.").arg(entry.Title), entry.Location);
+                    return;
+                }
+                if (Busy) {
+                    emitNotify(2, tr("Another operation is still running. Please wait until it has finished."));
+                    return;
+                }
+                // Connect first; the project is opened by the callback of connectToBackend().
+                PendingRecentProjectId = entry.ProjectId;
+                PendingRecentServer = entry.Location;
+                connectToBackend();
+                // connectToBackend() sets Busy if it started (a refusal leaves nothing that could clear the id later).
+                if (!Busy) {
+                    PendingRecentProjectId.clear();
+                    PendingRecentServer.clear();
+                }
+                return;
+            }
+        }
+    }
+
+    void AppController::openQuickstart() {
+        const auto key = QStringLiteral("builtin:quickstart");
+        const int existing = Documents->indexOfKey(key);
+        if (existing >= 0) {
+            updateCurrentDocument(existing);
+            return;
+        }
+
+        const auto resource = QStringLiteral(":/docs/Quickstart.md");
+        if (!QFile::exists(resource)) {
+            emitNotify(3, tr("The Quickstart is missing in this build."), resource);
+            return;
+        }
+
+        try {
+            StructuraSystemsParser parser;
+            const auto elements = parser.readFile(resource);
+            if (elements.empty()) {
+                emitNotify(3, tr("The Quickstart could not be read."), resource);
+                return;
+            }
+
+            // Built like a local project (see loadFile), but not added to LocalProjects.
+            const auto project = std::make_shared<SysMLv2::REST::Project>("Quickstart", "Built-in Quickstart", "main");
+            auto commit = std::make_shared<SysMLv2::REST::Commit>("Built-in Quickstart", project);
+            for (const auto &element : elements) {
+                auto dataVersion = std::make_shared<SysMLv2::REST::DataVersion>(boost::uuids::random_generator()(), element);
+                commit->addChange(dataVersion);
+            }
+            project->getDefaultBranch()->setHead(commit);
+
+            auto *document = new DocumentModel(project, commit);
+            if (document->count() == 0) {
+                delete document;
+                emitNotify(3, tr("The Quickstart could not be read."), resource);
+                return;
+            }
+            document->setReadOnly(true);
+            openDocument(key, document);
+        } catch (const std::exception &ex) {
+            emitNotify(3, tr("Could not open the Quickstart."), QString::fromUtf8(ex.what()));
+        }
+    }
+
+    void AppController::openRecentOnlineProject(const QString &projectId, const QString &serverAddress) {
+        const auto projects = OnlineProjects->getProjects();
+        for (size_t i = 0; i < projects.size(); i++) {
+            if (projects[i] != nullptr && uuidText(projects[i]->getId()) == projectId) {
+                openOnlineProject(int(i));
+                return;
+            }
+        }
+        emitNotify(2, tr("The project is no longer in the list of online projects. It was removed from the recent projects."));
+        RecentProjects->removeEntry(RecentProjectsModel::Online, serverAddress, projectId);
     }
 
     void AppController::commitCurrent(const QString &message) {
@@ -1615,6 +1809,10 @@ namespace StructuraSystems::Client {
         const auto document = CurrentDocument;
         if (!document || !requireConnection())
             return;
+        if (document->readOnly()) {
+            emitNotify(2, tr("The Quickstart is read-only and cannot be uploaded."));
+            return;
+        }
         if (document->isOnline()) {
             emitNotify(2, tr("This project is already online. Use commit to publish changes."));
             return;
