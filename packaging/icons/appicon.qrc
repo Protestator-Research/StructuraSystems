@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/appicon">
+        <file alias="app-icon-dark.png">app-icon-dark.png</file>
+        <file alias="app-icon-light.png">app-icon-light.png</file>
+    </qresource>
+</RCC>

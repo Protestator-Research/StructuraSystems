@@ -50,6 +50,7 @@ set(SOURCES
         src/Models/Parser/Markdown/CommonmarkParser/utf8.h
         src/Models/Parser/Markdown/CommonmarkParser/xml.c
         resources/Resources.qrc
+        ../packaging/icons/appicon.qrc
         src/Models/Libraries/CodeScanner.cpp
         src/Models/Libraries/CodeScanner.h
         src/Models/Libraries/DocumentWorkspace.cpp
@@ -193,6 +194,9 @@ target_link_libraries(StructuraSystems PUBLIC
         sysmllib::sysmllib
         yaml-cpp::yaml-cpp
         Qt6Keychain::Qt6Keychain)
+
+# The version is shown by QCoreApplication::applicationVersion().
+target_compile_definitions(StructuraSystems PRIVATE STRUCTURA_VERSION_STRING="${STRUCTURA_VERSION}")
 
 if(WIN32 OR APPLE)
 set_target_properties(StructuraSystems PROPERTIES

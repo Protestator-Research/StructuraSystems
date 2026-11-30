@@ -258,6 +258,12 @@ namespace StructuraSystems::Client {
          */
         Q_INVOKABLE void deleteOnlineProject(int row, const QString &expectedName);
 
+        /**
+         * Sets the window icon of the application (window, task bar), called by the UI whenever the theme changes.
+         * @param dark Whether the dark variant of the icon is used (it is meant for a dark theme).
+         */
+        Q_INVOKABLE void setWindowIconDark(bool dark);
+
     signals:
         void connectedChanged();
         void busyChanged();

@@ -1,9 +1,11 @@
 from conan import ConanFile
 from conan.tools.cmake import CMakeToolchain, CMake, cmake_layout, CMakeDeps
+from conan.tools.files import copy
 from conan.tools.env import VirtualBuildEnv
 from conan.tools.env import Environment
 from conan.tools.apple import XcodeDeps
 import os
+import re
 from sys import platform
 
 
@@ -24,7 +26,7 @@ class CppStructuraSystemsRecipe(ConanFile):
     default_options = {"shared": True, "fPIC": False}
 
     # Sources are located in the same place as this recipe, copy them to the recipe
-    exports_sources = "CMakeLists.txt", "stucturasystems/*"
+    exports_sources = "CMakeLists.txt", "stucturasystems/*", "packaging/*", "LICENSE"
 
     def requirements(self):
         self.requires("glib/2.86.5", override=True)
@@ -92,9 +94,25 @@ class CppStructuraSystemsRecipe(ConanFile):
         deps.generate()
         tc = CMakeToolchain(self)
         tc.user_presets_path = 'CMakePresets.json'
+        # "conan build . --version=2611.1.0" sets the application version. Other values (e.g. "wip" of the continuous
+        # build) select the default version; it is always passed so that the CMake cache never keeps an older number.
+        # The default is also defined in CMakeLists.txt (STRUCTURA_VERSION): keep both in sync.
+        if self.version and re.match(r"^\d+\.\d+\.\d+$", str(self.version)):
+            tc.cache_variables["STRUCTURA_VERSION"] = str(self.version)
+        else:
+            tc.cache_variables["STRUCTURA_VERSION"] = "2611.1.0"
         tc.generate()
         ms = VirtualBuildEnv(self)
         ms.generate()
+
+        # The license texts of all (shared) dependencies are shipped with the installers.
+        for dependency in self.dependencies.host.values():
+            if not dependency.package_folder:
+                continue
+            licenses_folder = os.path.join(dependency.package_folder, "licenses")
+            if os.path.isdir(licenses_folder):
+                copy(self, "*", src=licenses_folder,
+                     dst=os.path.join(self.build_folder, "licenses", dependency.ref.name))
 
     def build(self):
         cmake = CMake(self)

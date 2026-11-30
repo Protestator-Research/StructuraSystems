@@ -11,6 +11,11 @@
 
 #include "Models/SettingsMigration.h"
 
+// Defined by CMake from the project version.
+#ifndef STRUCTURA_VERSION_STRING
+#define STRUCTURA_VERSION_STRING "0.0.0"
+#endif
+
 int main(int argc, char *argv[]) {
     // Must be set before the application object exists, otherwise Qt Quick Controls ignores it.
     if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_MATERIAL_VARIANT"))
@@ -19,14 +24,20 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
 
     QCoreApplication::setApplicationName("Structura Systems");
-    QCoreApplication::setApplicationVersion("1.0");
+    QCoreApplication::setApplicationVersion(QStringLiteral(STRUCTURA_VERSION_STRING));
     QCoreApplication::setOrganizationName("Protestator-Research");
     QCoreApplication::setOrganizationDomain("https://protestator-research.com");
+    // Lets Wayland compositors match the window to structurasystems.desktop.
+    QGuiApplication::setDesktopFileName("structurasystems");
 
     // Takes over the settings of the former organization before the first QSettings is created.
     StructuraSystems::Client::migrateLegacyOrganizationSettings();
 
-    QGuiApplication::setWindowIcon(QIcon(":/icons/sience/icons/4847335-science-and-technology/png/030-chip.png"));
+#ifndef Q_OS_MACOS
+    // Initial icon; Main.qml switches between the dark and the light variant together with the theme.
+    // Not on macOS: there the Dock icon is the one of the bundle.
+    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/appicon/app-icon-dark.png")));
+#endif
 
     QQuickStyle::setStyle("Material");
 
