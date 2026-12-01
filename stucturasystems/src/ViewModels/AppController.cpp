@@ -18,6 +18,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFuture>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QWindow>
 #include <QTextStream>
 #include <QThreadPool>
 #include <QTimer>
@@ -1497,6 +1500,20 @@ namespace StructuraSystems::Client {
                 populateOnlineProjects(remaining);
                 emitNotify(1, tr("Online project %1 deleted.").arg(name));
             });
+    }
+
+    void AppController::setWindowIconDark(bool dark) {
+#ifdef Q_OS_MACOS
+        // The Dock icon is the one of the bundle; a runtime icon would replace it.
+        Q_UNUSED(dark)
+#else
+        const QIcon icon(dark ? QStringLiteral(":/appicon/app-icon-dark.png")
+                              : QStringLiteral(":/appicon/app-icon-light.png"));
+        QGuiApplication::setWindowIcon(icon);
+        // A window keeps its own copy of the icon once it exists, the application icon alone does not update it.
+        for (QWindow *window : QGuiApplication::topLevelWindows())
+            window->setIcon(icon);
+#endif
     }
 
     void AppController::openOnlineProject(int row) {

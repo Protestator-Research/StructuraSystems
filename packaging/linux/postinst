@@ -1,0 +1,16 @@
+#!/bin/sh
+# Registers the self-contained installation in /opt/StructuraSystems with the desktop.
+set -e
+ln -sf /opt/StructuraSystems/structurasystems /usr/bin/structurasystems
+ln -sf /opt/StructuraSystems/share/applications/structurasystems.desktop /usr/share/applications/structurasystems.desktop
+for size in 16 24 32 48 64 128 256 512; do
+    dir="/usr/share/icons/hicolor/${size}x${size}/apps"
+    source="/opt/StructuraSystems/share/icons/hicolor/${size}x${size}/apps/structurasystems.png"
+    if [ -f "$source" ]; then
+        mkdir -p "$dir"
+        ln -sf "$source" "$dir/structurasystems.png"
+    fi
+done
+if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q /usr/share/applications || true; fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true; fi
+exit 0

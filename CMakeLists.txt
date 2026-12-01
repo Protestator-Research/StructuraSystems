@@ -1,18 +1,15 @@
 cmake_minimum_required(VERSION 3.15)
 
-project(StructuraSystems CXX C)
+# Single source of truth for the version (installers, Info.plist, Windows version resource, About information).
+# Conan passes it on for "conan build . --version=<major>.<minor>.<patch>" (see conanfile.py).
+set(STRUCTURA_VERSION "2611.1.0" CACHE STRING "Version of StructuraSystems (major.minor.patch)")
+
+project(StructuraSystems VERSION ${STRUCTURA_VERSION} LANGUAGES CXX C)
 
 include(CMakeDependentOption)
 
 # The tests are not part of the packaged build (conan create); turn them on for development: cmake -DRUN_TESTS=ON
 option(RUN_TESTS "Build the tests" OFF)
-
-if(APPLE)
-    list(APPEND CMAKE_PREFIX_PATH "~/Qt/6.12.0/macos/")
-endif(APPLE)
-if(WIN32)
-    list(APPEND CMAKE_PREFIX_PATH "C:/Qt/6.12.0/msvc2022_64")
-endif(WIN32)
 
 # With Conan the Qt tools (rcc, qmlimportscanner, qmlcachegen, qtpaths, ...) of the target Qt cannot start, because
 # their ICU libraries are not on the library path. The host Qt (QT_HOST_PATH, set by the Conan build environment)
@@ -118,3 +115,6 @@ if(RUN_TESTS)
     enable_testing()
     add_subdirectory(./stucturasystems/tests)
 endif()
+
+# Install rules, runtime deployment and CPack configuration
+include(packaging/Packaging.cmake)

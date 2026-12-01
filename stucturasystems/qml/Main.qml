@@ -376,7 +376,14 @@ ApplicationWindow {
         }
     }
 
-    Component.onCompleted: _restoreState()
+    // The window icon has a dark and a light variant, it follows the effective theme.
+    readonly property bool darkTheme: Theme.dark
+    onDarkThemeChanged: AppController.setWindowIconDark(darkTheme)
+
+    Component.onCompleted: {
+        AppController.setWindowIconDark(darkTheme)
+        _restoreState()
+    }
 
     readonly property int defaultWidth: 1280
     readonly property int defaultHeight: 800

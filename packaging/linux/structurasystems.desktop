@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Structura Systems
+GenericName=SysML v2 Editor
+Comment=Desktop client for SysML v2 projects
+Exec=structurasystems
+Icon=structurasystems
+Terminal=false
+Categories=Development;Engineering;
+StartupWMClass=StructuraSystems
