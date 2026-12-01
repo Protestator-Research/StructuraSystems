@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
@@ -14,12 +13,12 @@ AbstractButton {
     /** Emphasised look for the card that should catch the eye (e.g. the Quickstart). */
     property bool highlighted: false
 
-    readonly property color _textColor: highlighted ? Theme.onPrimaryContainer : Theme.textPrimary
-    readonly property color _subTextColor: highlighted ? Theme.onPrimaryContainer : Theme.textSecondary
+    readonly property color _textColor: highlighted ? Theme.textOnPrimaryContainer : Theme.textOnSurface
+    readonly property color _subTextColor: highlighted ? Theme.textOnPrimaryContainer : Theme.textOnSurfaceVariant
 
     implicitWidth: 200
     implicitHeight: Math.max(88, contentItem.implicitHeight + topPadding + bottomPadding)
-    padding: 16
+    padding: Theme.spacingL
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
     activeFocusOnTab: true
@@ -29,40 +28,40 @@ AbstractButton {
     Accessible.description: description
 
     // Space is handled by the button itself.
-    Keys.onReturnPressed: control.clicked()
-    Keys.onEnterPressed: control.clicked()
+    Keys.onReturnPressed: event => { control.click(); event.accepted = true }
+    Keys.onEnterPressed: event => { control.click(); event.accepted = true }
 
     HoverHandler { cursorShape: Qt.PointingHandCursor }
 
     background: Rectangle {
-        radius: Theme.cardRadius
-        color: control.highlighted ? Theme.primaryContainer : Theme.card
-        border.width: control.visualFocus ? 2 : 1
-        border.color: control.visualFocus ? Theme.accent
-                                          : control.highlighted ? Theme.primaryContainer : Theme.outline
+        radius: Theme.shapeMedium
+        // Outlined card; the highlighted one is a plain container without border.
+        color: control.highlighted ? Theme.primaryContainer : Theme.surface
+        border.width: control.highlighted ? 0 : 1
+        border.color: Theme.outlineVariant
 
-        Rectangle {
-            anchors.fill: parent
-            radius: parent.radius
+        StateLayer {
             color: control._textColor
-            opacity: control.down ? 0.12 : control.hovered ? 0.06 : 0
-            Behavior on opacity { NumberAnimation { duration: 100 } }
+            hovered: control.hovered
+            pressed: control.down
+            focused: control.visualFocus
         }
+        FocusRing { active: control.visualFocus }
     }
 
     contentItem: RowLayout {
-        spacing: 14
+        spacing: Theme.spacingL
 
         Rectangle {
             Layout.alignment: Qt.AlignTop
             implicitWidth: 44
             implicitHeight: 44
-            radius: 12
-            color: control.highlighted ? Theme.card : Theme.indicator
+            radius: Theme.shapeMedium
+            color: control.highlighted ? Theme.primary : Theme.secondaryContainer
 
             Icon {
                 anchors.centerIn: parent
-                size: 26
+                color: control.highlighted ? Theme.textOnPrimary : Theme.textOnSecondaryContainer
                 source: control.iconSource
             }
         }
@@ -75,17 +74,20 @@ AbstractButton {
                 Layout.fillWidth: true
                 text: control.title
                 wrapMode: Text.Wrap
-                font.pixelSize: 15
-                font.weight: Font.Medium
+                lineHeightMode: Text.FixedHeight
+                lineHeight: Theme.lineHeightTitleMedium
+                font: Theme.typeTitleMedium
                 color: control._textColor
             }
             Label {
                 Layout.fillWidth: true
                 text: control.description
                 wrapMode: Text.Wrap
+                lineHeightMode: Text.FixedHeight
+                lineHeight: Theme.lineHeightBodySmall
                 maximumLineCount: 3
                 elide: Text.ElideRight
-                font.pixelSize: 12
+                font: Theme.typeBodySmall
                 color: control._subTextColor
             }
         }

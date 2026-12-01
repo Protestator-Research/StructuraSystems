@@ -1,11 +1,10 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
 // Creates a branch on the server, that starts at a commit of the current online project.
-Dialog {
+AppDialog {
     id: dialog
 
     /** Commit the branch starts from, empty for the commit that is loaded in the document. */
@@ -54,9 +53,6 @@ Dialog {
             accept()
     }
 
-    parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
-    modal: true
     title: qsTr("New branch")
     width: 460
 
@@ -85,19 +81,23 @@ Dialog {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 8
+        spacing: Theme.spacingS
 
         Label {
             Layout.fillWidth: true
             text: dialog.startInfo
             wrapMode: Text.Wrap
-            color: Theme.textSecondary
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodyMedium
+            color: Theme.textOnSurfaceVariant
         }
         TextField {
             id: nameField
             Layout.fillWidth: true
             placeholderText: qsTr("Branch name")
             selectByMouse: true
+            selectionColor: Theme.primary
+            selectedTextColor: Theme.textOnPrimary
             onAccepted: dialog.submit()
         }
         Label {
@@ -106,8 +106,10 @@ Dialog {
             text: dialog.problem
             visible: text.length > 0
             wrapMode: Text.Wrap
-            font.pixelSize: 12
-            color: dialog.nameEmpty ? Theme.textSecondary : Theme.danger
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodySmall
+            font: Theme.typeBodySmall
+            color: dialog.nameEmpty ? Theme.textOnSurfaceVariant : Theme.error
         }
         CheckBox {
             id: switchBox
@@ -120,25 +122,21 @@ Dialog {
             visible: dialog.discardsChanges
             text: qsTr("The unsaved changes of this document will be discarded, because the commit is shown instead.")
             wrapMode: Text.Wrap
-            font.pixelSize: 12
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodySmall
+            font: Theme.typeBodySmall
             color: Theme.warning
         }
     }
 
     footer: DialogFooter {
-        Button {
+        TextButton {
             text: qsTr("Cancel")
-            flat: true
             onClicked: dialog.reject()
         }
-        Button {
+        TextButton {
             text: qsTr("Create")
-            highlighted: true
             enabled: dialog.canCreate
-            icon.source: Theme.iconBranch
-            icon.color: "transparent"
-            icon.width: 18
-            icon.height: 18
             onClicked: dialog.submit()
         }
     }

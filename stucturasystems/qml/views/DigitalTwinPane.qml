@@ -19,7 +19,7 @@ Pane {
     signal settingsRequested()
 
     padding: 0
-    Material.background: Theme.panel
+    Material.background: Theme.surfaceContainerLow
 
     ColumnLayout {
         anchors.fill: parent
@@ -27,17 +27,16 @@ Pane {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 16
-            Layout.rightMargin: 6
-            Layout.topMargin: 6
+            Layout.leftMargin: Theme.spacingL
+            Layout.rightMargin: Theme.spacingS
+            Layout.topMargin: Theme.spacingS
             spacing: 0
 
             Label {
                 Layout.fillWidth: true
                 text: qsTr("Digital twins")
-                font.pixelSize: 18
-                font.weight: Font.Medium
-                color: Theme.textPrimary
+                font: Theme.typeTitleLarge
+                color: Theme.textOnSurface
             }
             IconToolButton {
                 iconSource: Theme.iconRefresh
@@ -56,8 +55,8 @@ Pane {
 
         ProgressBar {
             Layout.fillWidth: true
-            Layout.leftMargin: 12
-            Layout.rightMargin: 12
+            Layout.leftMargin: Theme.spacingM
+            Layout.rightMargin: Theme.spacingM
             indeterminate: true
             visible: AppController.twinsLoading
         }
@@ -79,6 +78,22 @@ Pane {
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { }
 
+                // The focus ring is for the keyboard only: a mouse or touch press hides it until the next key or Tab.
+                property bool keyboardFocus: false
+                onActiveFocusChanged: {
+                    if (activeFocus) {
+                        keyboardFocus = true
+                        // Keyboard focus is always visible: without a current row the first one becomes current.
+                        if (currentIndex < 0 && count > 0)
+                            currentIndex = 0
+                    }
+                }
+                Keys.onPressed: keyboardFocus = true
+                TapHandler {
+                    acceptedButtons: Qt.AllButtons
+                    onPressedChanged: if (pressed) list.keyboardFocus = false
+                }
+
                 Keys.onReturnPressed: if (currentIndex >= 0) AppController.openDigitalTwinProject(currentIndex)
                 Keys.onEnterPressed: if (currentIndex >= 0) AppController.openDigitalTwinProject(currentIndex)
 
@@ -92,33 +107,40 @@ Pane {
                     required property var twins
 
                     width: ListView.view.width
+                    implicitHeight: Math.max(56, implicitContentHeight + topPadding + bottomPadding)
+                    leftPadding: Theme.spacingL
+                    rightPadding: Theme.spacingL
                     highlighted: ListView.isCurrentItem
                     hoverEnabled: true
+                    background: ListItemBackground { focused: list.activeFocus && list.keyboardFocus && entry.ListView.isCurrentItem }
                     onClicked: list.currentIndex = index
                     onDoubleClicked: AppController.openDigitalTwinProject(index)
 
                     ToolTip.visible: hovered && description.length > 0
                     ToolTip.text: description
-                    ToolTip.delay: 800
+                    ToolTip.delay: Theme.tooltipDelay
 
                     contentItem: ColumnLayout {
-                        spacing: 4
+                        spacing: Theme.spacingXs
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 12
-                            Icon { size: 24; source: Theme.iconOnlineProject }
+                            spacing: Theme.spacingL
+                            Icon {
+                                source: Theme.iconOnlineProject
+                                color: entry.highlighted ? Theme.textOnSecondaryContainer : Theme.textOnSurfaceVariant
+                            }
                             Label {
                                 Layout.fillWidth: true
                                 text: entry.name
                                 elide: Text.ElideRight
-                                font.weight: Font.Medium
-                                color: Theme.textPrimary
+                                font: Theme.typeBodyLarge
+                                color: entry.highlighted ? Theme.textOnSecondaryContainer : Theme.textOnSurface
                             }
                             Label {
                                 text: qsTr("%n twin(s)", "", entry.twinCount)
-                                font.pixelSize: 12
-                                color: Theme.textSecondary
+                                font: Theme.typeBodyMedium
+                                color: entry.highlighted ? Theme.textOnSecondaryContainer : Theme.textOnSurfaceVariant
                             }
                         }
 
@@ -131,27 +153,31 @@ Pane {
                                 required property var modelData
 
                                 Layout.fillWidth: true
-                                Layout.leftMargin: 36
-                                spacing: 8
+                                Layout.leftMargin: Theme.iconSize + Theme.spacingL
+                                spacing: Theme.spacingS
 
-                                Icon { size: 16; source: Theme.iconTwin }
+                                Icon {
+                                    size: Theme.iconSizeSmall
+                                    color: entry.highlighted ? Theme.textOnSecondaryContainer : Theme.textOnSurfaceVariant
+                                    source: Theme.iconTwin
+                                }
                                 Label {
                                     Layout.fillWidth: true
                                     text: twin.modelData.name
                                     elide: Text.ElideRight
-                                    color: Theme.textPrimary
+                                    font: Theme.typeBodyMedium
+                                    color: entry.highlighted ? Theme.textOnSecondaryContainer : Theme.textOnSurface
                                 }
                                 Label {
                                     text: twin.modelData.commitId.length > 0
                                           ? qsTr("Commit %1").arg(twin.modelData.commitId.substring(0, 8)) : ""
-                                    font.pixelSize: 12
-                                    font.family: "monospace"
-                                    color: Theme.textSecondary
+                                    font: Theme.typeCodeSmall
+                                    color: Theme.textOnSurfaceVariant
 
                                     HoverHandler { id: commitHover }
                                     ToolTip.visible: commitHover.hovered && twin.modelData.commitId.length > 0
                                     ToolTip.text: twin.modelData.commitId
-                                    ToolTip.delay: 500
+                                    ToolTip.delay: Theme.tooltipDelay
                                 }
                             }
                         }
@@ -163,15 +189,12 @@ Pane {
                 anchors.fill: parent
                 visible: !AppController.connected
                 iconSource: Theme.iconCloud
-                iconSize: 56
                 title: qsTr("Not connected")
                 text: qsTr("Connect to your SysML v2 server to see the projects that have digital twins.")
 
-                Button {
+                TextButton {
                     text: qsTr("Open settings")
-                    flat: true
                     icon.source: Theme.iconSettings
-                    icon.color: "transparent"
                     onClicked: pane.settingsRequested()
                 }
             }
@@ -180,17 +203,14 @@ Pane {
                 anchors.fill: parent
                 visible: AppController.connected && !AppController.twinsLoading && pane.projectCount === 0
                 iconSource: Theme.iconTwin
-                iconSize: 56
                 title: qsTr("No digital twins yet")
                 text: qsTr("None of the online projects has a digital twin. Open an online project and create a "
                            + "digital twin from its current commit.")
 
-                Button {
+                FilledButton {
                     text: qsTr("Create digital twin")
-                    highlighted: true
                     enabled: pane.available && !AppController.busy
                     icon.source: Theme.iconTwin
-                    icon.color: "transparent"
                     onClicked: pane.createRequested()
                 }
                 Label {
@@ -198,8 +218,10 @@ Pane {
                     visible: !pane.available
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    font.pixelSize: 12
-                    color: Theme.textSecondary
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: Theme.lineHeightBodySmall
+                    font: Theme.typeBodySmall
+                    color: Theme.textOnSurfaceVariant
                     text: qsTr("Open an online project to create a digital twin from it.")
                 }
             }
@@ -208,7 +230,7 @@ Pane {
                 anchors.centerIn: parent
                 visible: AppController.connected && AppController.twinsLoading && pane.projectCount === 0
                 text: qsTr("Loading digital twins…")
-                color: Theme.textSecondary
+                color: Theme.textOnSurfaceVariant
             }
         }
     }

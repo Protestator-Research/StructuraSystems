@@ -2,12 +2,11 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
 // Asks what to do with unsaved documents before the application quits.
-Dialog {
+AppDialog {
     id: dialog
 
     property bool hasLocal: false
@@ -27,29 +26,28 @@ Dialog {
         Qt.quit()
     }
 
-    parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
-    modal: true
     title: qsTr("Unsaved changes")
     width: 460
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 12
+        spacing: Theme.spacingM
 
         Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodyMedium
             text: qsTr("These documents have changes that were not saved:")
         }
 
         Frame {
             Layout.fillWidth: true
-            padding: 8
+            padding: Theme.spacingS
 
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 8
+                spacing: Theme.spacingS
 
                 Repeater {
                     model: AppController.documents
@@ -63,24 +61,24 @@ Dialog {
 
                         Layout.fillWidth: true
                         visible: modified
-                        spacing: 8
+                        spacing: Theme.spacingS
 
                         Icon {
-                            size: 18
+                            size: Theme.iconSizeSmall
                             source: entry.document && entry.document.isOnline ? Theme.iconOnlineProject : Theme.iconProject
                         }
                         Label {
                             Layout.fillWidth: true
                             text: entry.title
                             elide: Text.ElideRight
-                            font.weight: Font.Medium
-                            color: Theme.textPrimary
+                            font: Theme.typeTitleSmall
+                            color: Theme.textOnSurface
                         }
                         Label {
                             text: entry.document && entry.document.isOnline ? qsTr("online, needs a commit")
                                                                             : qsTr("local file")
-                            font.pixelSize: 12
-                            color: Theme.textSecondary
+                            font: Theme.typeBodySmall
+                            color: Theme.textOnSurfaceVariant
                         }
                     }
                 }
@@ -90,8 +88,10 @@ Dialog {
         Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            font.pixelSize: 12
-            color: Theme.textSecondary
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodySmall
+            font: Theme.typeBodySmall
+            color: Theme.textOnSurfaceVariant
             text: qsTr("Only local files can be saved here. Changes of online projects are kept on the server "
                        + "only after a commit, so they are lost when you quit.")
         }
@@ -100,27 +100,19 @@ Dialog {
     footer: DialogFooter {
         spread: true
 
-        Button {
+        TextButton {
             text: qsTr("Cancel")
-            flat: true
             onClicked: dialog.reject()
         }
         Item { Layout.fillWidth: true }
-        Button {
+        TextButton {
             text: qsTr("Discard && quit")
-            flat: true
-            Material.foreground: Theme.danger
+            destructive: true
             onClicked: dialog._finish(false)
         }
-        Button {
+        TextButton {
             text: qsTr("Save all && quit")
-            highlighted: true
-            flat: false
             visible: dialog.hasLocal
-            icon.source: Theme.iconSave
-            icon.color: "transparent"
-            icon.width: 18
-            icon.height: 18
             onClicked: dialog._finish(true)
         }
     }

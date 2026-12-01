@@ -66,9 +66,10 @@ Pane {
     }
 
     padding: 0
-    Material.elevation: 1
-    Material.roundedScale: Theme.cardRadius
-    Material.background: Theme.card
+    // Outlined card: surface fill and a 1 px outline (drawn below), no shadow.
+    Material.elevation: 0
+    Material.roundedScale: Theme.shapeMedium
+    Material.background: Theme.surface
 
     HoverHandler {
         id: hover
@@ -80,7 +81,17 @@ Pane {
         visible: false
     }
 
-    readonly property bool actionsVisible: (!locked || editing) && (hover.hovered || editing || card.activeFocus || insertButton.activeFocus || actionMenu.visible)
+    // True while the keyboard focus is on the card or on any control inside it, so that the hover-only toolbar is shown to keyboard users.
+    readonly property bool focusInside: {
+        let item = card.Window.activeFocusItem
+        while (item) {
+            if (item === card)
+                return true
+            item = item.parent
+        }
+        return false
+    }
+    readonly property bool actionsVisible: (!locked || editing) && (hover.hovered || editing || focusInside || actionMenu.visible)
 
     // The height change is animated only while switching between preview and editor, not while typing.
     Timer {
@@ -92,18 +103,19 @@ Pane {
         implicitWidth: content.implicitWidth
         implicitHeight: content.implicitHeight
 
-        // Hairline border (shadows are invisible on dark themes). Doubles as highlight after a jump from the problem list.
+        // Outline of the card. Doubles as highlight after a jump from the problem list.
         Rectangle {
             z: 1
             anchors.fill: parent
             radius: card.Material.roundedScale
             color: "transparent"
             border.width: card.flash || card.editing ? 2 : 1
-            border.color: card.flash || card.editing ? Theme.accent : Theme.outline
+            border.color: card.flash || card.editing ? Theme.primary : Theme.outlineVariant
             Behavior on border.color {
                 ColorAnimation {
-                    duration: 250
-                    easing.type: Easing.OutCubic
+                    duration: Theme.durationMedium1
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.easingStandard
                 }
             }
         }
@@ -116,93 +128,53 @@ Pane {
             // ---------------------------------------------------------------- header
             RowLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: 14
-                Layout.rightMargin: 6
-                Layout.topMargin: 6
-                Layout.preferredHeight: 38
-                spacing: 8
+                Layout.leftMargin: Theme.spacingL
+                Layout.rightMargin: Theme.spacingS
+                Layout.topMargin: Theme.spacingS
+                Layout.preferredHeight: 48
+                spacing: Theme.spacingS
 
                 LanguageChip {
                     language: card.language
                 }
 
-                Rectangle {
+                // The tooltip hovers the wrapper: a static chip does not receive pointer events itself.
+                Item {
                     visible: card.problemCount > 0
-                    implicitWidth: problemRow.implicitWidth + 12
-                    implicitHeight: 22
-                    radius: 11
-                    color: Qt.alpha(Theme.danger, Theme.dark ? 0.22 : 0.12)
-                    border.width: 1
-                    border.color: Qt.alpha(Theme.danger, 0.45)
+                    implicitWidth: problemChip.implicitWidth
+                    implicitHeight: problemChip.implicitHeight
 
-                    Row {
-                        id: problemRow
-                        anchors.centerIn: parent
-                        spacing: 4
-                        Icon {
-                            size: 14
-                            source: Theme.iconError
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                        Label {
-                            text: card.problemCount === 1 ? qsTr("1 problem") : qsTr("%1 problems").arg(card.problemCount)
-                            font.pixelSize: 11
-                            font.weight: Font.Medium
-                            color: Theme.danger
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
+                    Chip {
+                        id: problemChip
+
+                        text: card.problemCount === 1 ? qsTr("1 problem") : qsTr("%1 problems").arg(card.problemCount)
+                        leadingIcon: Theme.iconError
+                        containerColor: Theme.errorContainer
+                        contentColor: Theme.textOnErrorContainer
                     }
                     HoverHandler {
                         id: badgeHover
                     }
                     ToolTip.visible: badgeHover.hovered
                     ToolTip.text: qsTr("This element has problems. Open the problem list for details.")
-                    ToolTip.delay: 500
+                    ToolTip.delay: Theme.tooltipDelay
                 }
 
                 // Chip that shows or hides the model elements parsed from this section.
-                Rectangle {
+                Chip {
                     id: elementChip
 
                     visible: card.elementCount > 0
-                    implicitWidth: elementRow.implicitWidth + 12
-                    implicitHeight: 22
-                    radius: 11
-                    color: Qt.alpha(Theme.accent, Theme.dark ? 0.22 : 0.12)
-                    border.width: 1
-                    border.color: Qt.alpha(Theme.accent, 0.45)
-
-                    Accessible.role: Accessible.Button
+                    interactive: true
+                    text: card.elementCount === 1 ? qsTr("1 element") : qsTr("%1 elements").arg(card.elementCount)
+                    trailingIcon: card.modelExpanded ? Theme.iconCollapse : Theme.iconExpand
+                    containerColor: Theme.primaryContainer
+                    contentColor: Theme.textOnPrimaryContainer
                     Accessible.name: card.modelExpanded ? qsTr("Hide the model elements of this section") : qsTr("Show the model elements of this section")
-                    Accessible.onPressAction: card.modelExpanded = !card.modelExpanded
-
-                    Row {
-                        id: elementRow
-                        anchors.centerIn: parent
-                        spacing: 4
-                        Label {
-                            text: card.elementCount === 1 ? qsTr("1 element") : qsTr("%1 elements").arg(card.elementCount)
-                            font.pixelSize: 11
-                            font.weight: Font.Medium
-                            color: Theme.accent
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                        Icon {
-                            size: 14
-                            source: card.modelExpanded ? Theme.iconMoveUp : Theme.iconChevronDown
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                    }
-                    HoverHandler {
-                        id: elementChipHover
-                        cursorShape: Qt.PointingHandCursor
-                    }
-                    TapHandler {
-                        onTapped: card.modelExpanded = !card.modelExpanded
-                    }
-                    ToolTip.visible: elementChipHover.hovered
-                    ToolTip.text: card.modelExpanded ? qsTr("Hide the model elements of this section") : qsTr("Show the model elements of this section")
-                    ToolTip.delay: 500
+                    onClicked: card.modelExpanded = !card.modelExpanded
+                    ToolTip.visible: hovered
+                    ToolTip.text: Accessible.name
+                    ToolTip.delay: Theme.tooltipDelay
                 }
 
                 Item {
@@ -214,28 +186,26 @@ Pane {
                     opacity: card.actionsVisible ? 1 : 0
                     Behavior on opacity {
                         NumberAnimation {
-                            duration: 150
-                            easing.type: Easing.OutCubic
+                            duration: Theme.durationShort3
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.easingStandard
                         }
                     }
 
                     IconToolButton {
                         iconSource: card.editing ? Theme.iconPreview : Theme.iconEdit
-                        iconSize: 20
                         tip: card.editing ? qsTr("Preview") : qsTr("Edit")
                         enabled: !card.locked
                         onClicked: card.editing ? card._closeEditor() : card.startEdit()
                     }
                     IconToolButton {
                         iconSource: Theme.iconMoveUp
-                        iconSize: 20
                         tip: qsTr("Move up")
                         enabled: !card.locked && !card.first
                         onClicked: card.moveRequested(card.row - 1)
                     }
                     IconToolButton {
                         iconSource: Theme.iconMoveDown
-                        iconSize: 20
                         tip: qsTr("Move down")
                         enabled: !card.locked && !card.last
                         onClicked: card.moveRequested(card.row + 1)
@@ -243,14 +213,12 @@ Pane {
                     IconToolButton {
                         id: insertButton
                         iconSource: Theme.iconAdd
-                        iconSize: 20
                         tip: qsTr("Insert element")
                         enabled: !card.locked
                         onClicked: actionMenu.popup(insertButton, 0, insertButton.height)
                     }
                     IconToolButton {
                         iconSource: Theme.iconTrash
-                        iconSize: 20
                         tip: qsTr("Delete element")
                         enabled: !card.locked
                         onClicked: card.deleteRequested()
@@ -269,16 +237,17 @@ Pane {
                 Behavior on implicitHeight {
                     enabled: heightTimer.running
                     NumberAnimation {
-                        duration: Theme.animationDuration
-                        easing.type: Easing.OutCubic
+                        duration: Theme.durationShort4
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.easingStandard
                     }
                 }
 
                 Loader {
                     id: bodyLoader
-                    x: 14
+                    x: Theme.spacingL
                     y: 0
-                    width: parent.width - 28
+                    width: parent.width - 2 * Theme.spacingL
                     sourceComponent: card.editing ? editorComponent : card.language === "YAML" && card.headerTitle.length > 0 ? yamlComponent : card.isToc ? tocComponent : card.language === "Markdown" ? markdownComponent : codeComponent
                 }
             }
@@ -288,31 +257,32 @@ Pane {
                 id: modelClip
 
                 Layout.fillWidth: true
-                implicitHeight: card.modelExpanded && card.elementCount > 0 ? Math.min(tree.contentHeight, 320) + 17 : 0
+                implicitHeight: card.modelExpanded && card.elementCount > 0 ? Math.min(tree.contentHeight, 448) + 2 * Theme.spacingS + 1 : 0
                 clip: true
 
                 Behavior on implicitHeight {
                     NumberAnimation {
-                        duration: Theme.animationDuration
-                        easing.type: Easing.OutCubic
+                        duration: Theme.durationShort4
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.easingStandard
                     }
                 }
 
                 Rectangle {
                     id: modelSeparator
-                    x: 14
-                    width: parent.width - 28
+                    x: Theme.spacingL
+                    width: parent.width - 2 * Theme.spacingL
                     height: 1
-                    color: Theme.outline
+                    color: Theme.outlineVariant
                 }
 
                 TreeView {
                     id: tree
 
-                    x: 14
-                    y: 9
-                    width: parent.width - 28
-                    height: Math.min(contentHeight, 320)
+                    x: Theme.spacingL
+                    y: Theme.spacingS + 1
+                    width: parent.width - 2 * Theme.spacingL
+                    height: Math.min(contentHeight, 448)
                     clip: true
                     model: card.elementTree
                     boundsBehavior: Flickable.StopAtBounds
@@ -320,6 +290,33 @@ Pane {
                     interactive: contentHeight > height
                     columnWidthProvider: () => tree.width
                     ScrollBar.vertical: ScrollBar { }
+
+                    // The current row carries the keyboard focus (arrow keys); it is shown with the focus ring.
+                    selectionModel: ItemSelectionModel { }
+                    activeFocusOnTab: true
+                    // The focus ring is for the keyboard only: a mouse or touch press hides it until the next key or Tab.
+                    property bool keyboardFocus: false
+                    Keys.onPressed: keyboardFocus = true
+                    TapHandler {
+                        acceptedButtons: Qt.AllButtons
+                        onPressedChanged: if (pressed) tree.keyboardFocus = false
+                    }
+                    onActiveFocusChanged: {
+                        if (activeFocus)
+                            keyboardFocus = true
+                        // Keyboard focus is always visible: without a current row the first one becomes current.
+                        if (activeFocus && !selectionModel.currentIndex.valid && rows > 0)
+                            selectionModel.setCurrentIndex(index(0, 0), ItemSelectionModel.ClearAndSelect)
+                    }
+                    // TreeView consumes Tab itself, which would trap the keyboard focus in the tree.
+                    Keys.onTabPressed: event => {
+                        nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+                        event.accepted = true
+                    }
+                    Keys.onBacktabPressed: event => {
+                        nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
+                        event.accepted = true
+                    }
 
                     Component.onCompleted: expandRecursively()
 
@@ -339,39 +336,46 @@ Pane {
                         required property string elementType
                         required property string name
 
-                        implicitHeight: 28
+                        implicitHeight: 56
                         hoverEnabled: true
-                        indentation: 16
+                        indentation: Theme.spacingL
+                        highlighted: tree.selectionModel.currentIndex.valid && tree.rowAtIndex(tree.selectionModel.currentIndex) === node.row
+                        background: ListItemBackground { focused: tree.activeFocus && tree.keyboardFocus && node.highlighted }
+                        onClicked: {
+                            tree.selectionModel.setCurrentIndex(tree.index(node.row, 0), ItemSelectionModel.ClearAndSelect)
+                            tree.forceActiveFocus()
+            tree.keyboardFocus = false
+                        }
 
                         TapHandler {
                             acceptedButtons: Qt.RightButton
                             onTapped: nodeMenu.popup()
                         }
 
-                        Menu {
+                        AppMenu {
                             id: nodeMenu
 
                             MenuItem {
                                 text: qsTr("Copy")
-                                icon.source: Theme.iconDocument
-                                icon.color: "transparent"
+                                icon.source: Theme.iconCopy
                                 onTriggered: card.copyText(node.name.length > 0 ? node.elementType + " " + node.name : node.elementType)
                             }
                         }
 
                         contentItem: RowLayout {
-                            spacing: 8
+                            spacing: Theme.spacingS
                             Label {
                                 text: node.elementType
-                                color: Theme.textSecondary
-                                font.pixelSize: 12
+                                color: node.highlighted ? Theme.textOnSecondaryContainer : Theme.textOnSurfaceVariant
+                                font: Theme.typeBodyMedium
                             }
                             Label {
                                 Layout.fillWidth: true
                                 visible: node.name.length > 0
                                 text: node.name
                                 elide: Text.ElideRight
-                                color: Theme.textPrimary
+                                font: Theme.typeBodyLarge
+                                color: node.highlighted ? Theme.textOnSecondaryContainer : Theme.textOnSurface
                             }
                             Item { Layout.fillWidth: node.name.length === 0 }
                         }
@@ -381,10 +385,10 @@ Pane {
         }
     }
 
-    Menu {
+    AppMenu {
         id: actionMenu
 
-        Menu {
+        AppMenu {
             title: qsTr("Insert above")
             Repeater {
                 model: Theme.languages
@@ -395,7 +399,7 @@ Pane {
                 }
             }
         }
-        Menu {
+        AppMenu {
             title: qsTr("Insert below")
             Repeater {
                 model: Theme.languages
@@ -419,15 +423,16 @@ Pane {
                 Layout.fillWidth: true
                 text: card.headerTitle
                 wrapMode: Text.Wrap
-                font.pixelSize: 24
-                font.weight: Font.Medium
-                color: Theme.textPrimary
+                lineHeightMode: Text.FixedHeight
+                lineHeight: Theme.lineHeightHeadlineSmall
+                font: Theme.typeHeadlineSmall
+                color: Theme.textOnSurface
             }
             Label {
                 Layout.fillWidth: true
                 visible: card.headerAuthor.length > 0
                 text: qsTr("Author: %1").arg(card.headerAuthor)
-                color: Theme.textSecondary
+                color: Theme.textOnSurfaceVariant
             }
             TapHandler {
                 onDoubleTapped: card.startEdit()
@@ -439,35 +444,56 @@ Pane {
         id: tocComponent
 
         ColumnLayout {
-            spacing: 4
+            spacing: Theme.spacingXs
 
             Label {
                 Layout.fillWidth: true
                 text: qsTr("Table of contents")
                 wrapMode: Text.Wrap
-                font.pixelSize: 18
-                font.weight: Font.Medium
-                color: Theme.textPrimary
+                lineHeightMode: Text.FixedHeight
+                lineHeight: Theme.lineHeightTitleMedium
+                font: Theme.typeTitleMedium
+                color: Theme.textOnSurface
             }
             Repeater {
                 model: card.tableOfContents
 
-                Label {
+                // Link-like control: reachable with Tab, activated with Enter or Space.
+                AbstractButton {
                     id: tocEntry
+
                     required property var modelData
+
                     Layout.fillWidth: true
-                    leftPadding: (modelData.level - 1) * 16
+                    // Deliberately below the 48 px touch target: the entries form an inline list of
+                    // document links, so 32 px keeps the list compact while the whole row stays clickable.
+                    implicitHeight: Math.max(Theme.spacingXxl, contentItem.implicitHeight)
+                    leftPadding: (modelData.level - 1) * Theme.spacingL
+                    padding: 0
+                    hoverEnabled: true
                     text: modelData.title
-                    wrapMode: Text.Wrap
-                    font.bold: modelData.level === 1
-                    font.underline: entryHover.hovered
-                    color: entryHover.hovered ? Material.accentColor : Theme.textPrimary
-                    HoverHandler {
-                        id: entryHover
-                        cursorShape: Qt.PointingHandCursor
+                    focusPolicy: Qt.StrongFocus
+                    Accessible.role: Accessible.Link
+                    Keys.onReturnPressed: event => { tocEntry.click(); event.accepted = true }
+                    Keys.onEnterPressed: event => { tocEntry.click(); event.accepted = true }
+                    Accessible.name: text
+                    onClicked: card.tocEntryActivated(tocEntry.modelData.row)
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+                    background: Item {
+                        FocusRing { active: tocEntry.visualFocus; shapeRadius: Theme.shapeExtraSmall }
                     }
-                    TapHandler {
-                        onTapped: card.tocEntryActivated(tocEntry.modelData.row)
+                    contentItem: Label {
+                        verticalAlignment: Text.AlignVCenter
+                        text: tocEntry.text
+                        wrapMode: Text.Wrap
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: Theme.lineHeightBodyMedium
+                        font.pixelSize: Theme.typeBodyMedium.pixelSize
+                        font.letterSpacing: Theme.typeBodyMedium.letterSpacing
+                        font.weight: tocEntry.modelData.level === 1 ? Theme.typeTitleSmall.weight : Theme.typeBodyMedium.weight
+                        font.underline: tocEntry.hovered || tocEntry.visualFocus
+                        color: Theme.primary
                     }
                 }
             }
@@ -476,7 +502,9 @@ Pane {
                 visible: card.tableOfContents.length === 0
                 text: qsTr("No headings (levels 1–3) in this document.")
                 wrapMode: Text.Wrap
-                color: Theme.textSecondary
+                lineHeightMode: Text.FixedHeight
+                lineHeight: Theme.lineHeightBodyMedium
+                color: Theme.textOnSurfaceVariant
             }
             TapHandler {
                 onDoubleTapped: card.startEdit()
@@ -491,13 +519,15 @@ Pane {
             id: markdownText
             readOnly: true
             selectByMouse: true
+            selectionColor: Theme.primary
+            selectedTextColor: Theme.textOnPrimary
             wrapMode: TextEdit.Wrap
             textFormat: card.body.length > 0 ? TextEdit.MarkdownText : TextEdit.PlainText
             text: card.body.length > 0 ? card.body : qsTr("Empty element. Double-click to edit.")
-            color: card.body.length > 0 ? Theme.textPrimary : Theme.textSecondary
+            color: card.body.length > 0 ? Theme.textOnSurface : Theme.textOnSurfaceVariant
+            font.pixelSize: Theme.typeBodyMedium.pixelSize
+            font.letterSpacing: Theme.typeBodyMedium.letterSpacing
             font.italic: card.body.length === 0
-            font.pixelSize: 14
-            selectionColor: Material.accentColor
             onLinkActivated: link => Qt.openUrlExternally(link)
             TapHandler {
                 onDoubleTapped: card.startEdit()
@@ -509,7 +539,7 @@ Pane {
         id: codeComponent
 
         RowLayout {
-            spacing: 8
+            spacing: Theme.spacingS
 
             LineNumberGutter {
                 Layout.fillHeight: true
@@ -524,14 +554,15 @@ Pane {
                 Layout.alignment: Qt.AlignTop
                 readOnly: true
                 selectByMouse: true
+                selectionColor: Theme.primary
+                selectedTextColor: Theme.textOnPrimary
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.PlainText
                 text: card.body.length > 0 ? card.body : qsTr("Empty element. Double-click to edit.")
-                color: card.body.length > 0 ? Theme.textPrimary : Theme.textSecondary
+                color: card.body.length > 0 ? Theme.textOnSurface : Theme.textOnSurfaceVariant
                 font.family: card.body.length > 0 ? Theme.monoFamily : Qt.application.font.family
+                font.pixelSize: Theme.typeCode.pixelSize
                 font.italic: card.body.length === 0
-                font.pixelSize: 13
-                selectionColor: Material.accentColor
                 padding: 0
 
                 SysMLHighlighter {
@@ -558,7 +589,7 @@ Pane {
                 card._closeEditor();
             }
 
-            spacing: 8
+            spacing: Theme.spacingS
 
             Component.onCompleted: {
                 area.forceActiveFocus();
@@ -567,7 +598,7 @@ Pane {
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: Theme.spacingS
 
                 LineNumberGutter {
                     Layout.fillHeight: true
@@ -583,12 +614,28 @@ Pane {
                     text: card.body
                     wrapMode: TextEdit.Wrap
                     selectByMouse: true
-                    font.family: languageBox.currentText === "Markdown" ? Qt.application.font.family : Theme.monoFamily
-                    font.pixelSize: languageBox.currentText === "Markdown" ? 14 : 13
-                    placeholderText: qsTr("Write something...")
+                    selectionColor: Theme.primary
+                    selectedTextColor: Theme.textOnPrimary
+                    font: languageBox.currentText === "Markdown" ? Theme.typeBodyMedium : Theme.typeCode
+                    // Plain editor inside the card: no own container, outline or floating label. The placeholder of the
+                    // Material style is a floating label, so a plain one is drawn below instead.
+                    background: Item { }
+                    topPadding: Theme.spacingS
+                    bottomPadding: Theme.spacingS
+                    leftPadding: 0
+                    rightPadding: 0
                     persistentSelection: true
                     // Kept open but read-only while a background job works on the elements, so no typed text is lost.
                     readOnly: card.locked
+
+                    Label {
+                        x: area.leftPadding
+                        y: area.topPadding
+                        visible: area.text.length === 0 && area.preeditText.length === 0
+                        text: qsTr("Write something…")
+                        font: area.font
+                        color: Theme.textOnSurfaceVariant
+                    }
 
                     SysMLHighlighter {
                         textDocument: Theme.isCode(languageBox.currentText) ? area.textDocument : null
@@ -666,11 +713,11 @@ Pane {
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: Theme.spacingS
 
                 Label {
                     text: qsTr("Language")
-                    color: Theme.textSecondary
+                    color: Theme.textOnSurfaceVariant
                 }
                 ComboBox {
                     id: languageBox
@@ -684,22 +731,19 @@ Pane {
                 }
                 Label {
                     text: qsTr("Ctrl+Enter to apply, Esc to cancel")
-                    color: Theme.textSecondary
-                    font.pixelSize: 11
+                    color: Theme.textOnSurfaceVariant
+                    font: Theme.typeLabelSmall
                 }
-                Button {
+                TextButton {
                     text: qsTr("Cancel")
-                    flat: true
                     onClicked: card._closeEditor()
                 }
-                Button {
+                FilledButton {
                     text: qsTr("Done")
-                    highlighted: true
                     enabled: !card.locked
-                    icon.source: Theme.iconCommit
-                    icon.color: "transparent"
-                    icon.width: 18
-                    icon.height: 18
+                    icon.source: Theme.iconDone
+                    icon.width: Theme.iconSizeSmall
+                    icon.height: Theme.iconSizeSmall
                     onClicked: editor.commit()
                 }
             }

@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
@@ -47,23 +46,29 @@ Item {
             x: (flick.width - width) / 2
             y: 40
             width: page.contentWidth
-            spacing: 28
+            spacing: Theme.spacingXl
 
             // ---------------------------------------------------------- header
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 16
+                spacing: Theme.spacingL
 
                 Rectangle {
                     Layout.alignment: Qt.AlignTop
                     implicitWidth: 64
                     implicitHeight: 64
-                    radius: 16
-                    color: Theme.indicator
+                    radius: Theme.shapeLarge
+                    color: Theme.secondaryContainer
 
-                    Icon {
+                    // The app logo is not a symbol and keeps its own colours.
+                    Image {
                         anchors.centerIn: parent
-                        size: 40
+                        width: 40
+                        height: 40
+                        sourceSize: Qt.size(80, 80)
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
+                        mipmap: true
                         // Same variant as AppController::setWindowIconDark() picks.
                         source: Theme.dark ? "qrc:/appicon/app-icon-dark.png" : "qrc:/appicon/app-icon-light.png"
                     }
@@ -76,21 +81,24 @@ Item {
                         Layout.fillWidth: true
                         text: qsTr("Structura Systems")
                         wrapMode: Text.Wrap
-                        font.pixelSize: 26
-                        font.weight: Font.Medium
-                        color: Theme.textPrimary
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: Theme.lineHeightHeadlineMedium
+                        font: Theme.typeHeadlineMedium
+                        color: Theme.textOnSurface
                     }
                     Label {
                         Layout.fillWidth: true
                         text: qsTr("Model systems with SysML v2 — locally or together on a server.")
                         wrapMode: Text.Wrap
-                        color: Theme.textPrimary
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: Theme.lineHeightBodyMedium
+                        color: Theme.textOnSurface
                     }
                     Label {
                         Layout.fillWidth: true
                         text: qsTr("Version %1").arg(Qt.application.version)
-                        font.pixelSize: 12
-                        color: Theme.textSecondary
+                        font: Theme.typeBodySmall
+                        color: Theme.textOnSurfaceVariant
                     }
                 }
             }
@@ -98,21 +106,20 @@ Item {
             // ---------------------------------------------------------- start
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 12
+                spacing: Theme.spacingM
 
                 Label {
                     Layout.fillWidth: true
                     text: qsTr("Start")
-                    font.pixelSize: 16
-                    font.weight: Font.Medium
-                    color: Theme.textPrimary
+                    font: Theme.typeTitleMedium
+                    color: Theme.textOnSurface
                 }
 
                 GridLayout {
                     Layout.fillWidth: true
                     columns: page.columns
-                    columnSpacing: 12
-                    rowSpacing: 12
+                    columnSpacing: Theme.spacingM
+                    rowSpacing: Theme.spacingM
                     uniformCellWidths: true
                     uniformCellHeights: true
 
@@ -155,7 +162,7 @@ Item {
             // ---------------------------------------------------------- recent projects
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 12
+                spacing: Theme.spacingM
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -163,13 +170,11 @@ Item {
                     Label {
                         Layout.fillWidth: true
                         text: qsTr("Recent projects")
-                        font.pixelSize: 16
-                        font.weight: Font.Medium
-                        color: Theme.textPrimary
+                        font: Theme.typeTitleMedium
+                        color: Theme.textOnSurface
                     }
-                    Button {
+                    TextButton {
                         visible: AppController.recentProjects.count > 0
-                        flat: true
                         text: qsTr("Clear list")
                         onClicked: AppController.recentProjects.clear()
                     }
@@ -178,10 +183,10 @@ Item {
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: AppController.recentProjects.count > 0 ? rows.implicitHeight : placeholder.implicitHeight + 48
-                    radius: Theme.cardRadius
-                    color: Theme.card
+                    radius: Theme.shapeMedium
+                    color: Theme.surface
                     border.width: 1
-                    border.color: Theme.outline
+                    border.color: Theme.outlineVariant
                     clip: true
 
                     Label {
@@ -190,12 +195,14 @@ Item {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        anchors.margins: 16
+                        anchors.margins: Theme.spacingL
                         visible: AppController.recentProjects.count === 0
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
+                        lineHeightMode: Text.FixedHeight
+                        lineHeight: Theme.lineHeightBodyMedium
                         text: qsTr("Projects you open will appear here.")
-                        color: Theme.textSecondary
+                        color: Theme.textOnSurfaceVariant
                     }
 
                     ColumnLayout {
@@ -221,12 +228,12 @@ Item {
                                 readonly property bool online: kind === page.kindOnline
 
                                 Layout.fillWidth: true
-                                implicitHeight: 60
+                                implicitHeight: 72
                                 enabled: !AppController.busy
                                 hoverEnabled: true
                                 focusPolicy: Qt.StrongFocus
-                                leftPadding: 16
-                                rightPadding: 8
+                                leftPadding: Theme.spacingL
+                                rightPadding: Theme.spacingS
 
                                 Accessible.name: qsTr("%1, %2").arg(title).arg(subtitle)
 
@@ -239,15 +246,23 @@ Item {
                                 // A plain rectangle instead of the Material background, which would draw its ripple as a circle as wide as the row.
                                 // The first and last row follow the rounded corners of the card.
                                 background: Rectangle {
-                                    topLeftRadius: row.index === 0 ? Theme.cardRadius : 0
-                                    topRightRadius: row.index === 0 ? Theme.cardRadius : 0
-                                    bottomLeftRadius: row.index === AppController.recentProjects.count - 1 ? Theme.cardRadius : 0
-                                    bottomRightRadius: row.index === AppController.recentProjects.count - 1 ? Theme.cardRadius : 0
-                                    color: row.down ? Qt.alpha(Theme.textPrimary, 0.12)
-                                                    : row.hovered ? Qt.alpha(Theme.textPrimary, 0.06)
-                                                                  : row.visualFocus ? Qt.alpha(Theme.accent, 0.12) : "transparent"
-                                    border.width: row.visualFocus ? 2 : 0
-                                    border.color: Theme.accent
+                                    topLeftRadius: row.index === 0 ? Theme.shapeMedium : 0
+                                    topRightRadius: row.index === 0 ? Theme.shapeMedium : 0
+                                    bottomLeftRadius: row.index === AppController.recentProjects.count - 1 ? Theme.shapeMedium : 0
+                                    bottomRightRadius: row.index === AppController.recentProjects.count - 1 ? Theme.shapeMedium : 0
+                                    color: "transparent"
+
+                                    StateLayer {
+                                        color: Theme.textOnSurface
+                                        hovered: row.hovered
+                                        pressed: row.down
+                                        focused: row.visualFocus
+                                        topLeftRadius: parent.topLeftRadius
+                                        topRightRadius: parent.topRightRadius
+                                        bottomLeftRadius: parent.bottomLeftRadius
+                                        bottomRightRadius: parent.bottomRightRadius
+                                    }
+                                    FocusRing { active: row.visualFocus; inset: true; shapeRadius: 0 }
                                 }
 
                                 Rectangle {
@@ -256,16 +271,16 @@ Item {
                                     anchors.right: parent.right
                                     height: 1
                                     visible: row.index > 0
-                                    color: Theme.outline
+                                    color: Theme.outlineVariant
                                 }
 
                                 contentItem: RowLayout {
-                                    spacing: 12
+                                    spacing: Theme.spacingL
 
                                     Icon {
-                                        size: 24
+                                        color: row.enabled ? Theme.textOnSurface : Theme.disabledContent
                                         source: row.kind === page.kindFolder ? Theme.iconFolder
-                                                : row.kind === page.kindFile ? Theme.iconDocument
+                                                : row.kind === page.kindFile ? Theme.iconProject
                                                                                         : Theme.iconOnlineProject
                                     }
                                     ColumnLayout {
@@ -276,34 +291,33 @@ Item {
                                             Layout.fillWidth: true
                                             text: row.title
                                             elide: Text.ElideRight
-                                            font.weight: Font.Medium
-                                            color: Theme.textPrimary
+                                            font: Theme.typeBodyLarge
+                                            color: row.enabled ? Theme.textOnSurface : Theme.disabledContent
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            spacing: 6
+                                            spacing: Theme.spacingS
 
                                             Label {
                                                 visible: row.online
                                                 text: qsTr("Online")
-                                                font.pixelSize: 12
-                                                font.weight: Font.Medium
-                                                color: Theme.accent
+                                                font: Theme.typeLabelMedium
+                                                color: row.enabled ? Theme.primary : Theme.disabledContent
                                             }
                                             Label {
                                                 Layout.fillWidth: true
                                                 text: row.subtitle
                                                 elide: Text.ElideMiddle
-                                                font.pixelSize: 12
-                                                color: Theme.textSecondary
+                                                font: Theme.typeBodyMedium
+                                                color: row.enabled ? Theme.textOnSurfaceVariant : Theme.disabledContent
                                             }
                                         }
                                     }
                                     Label {
                                         visible: page.showDates
                                         text: Theme.formatCommitDate(row.lastOpened)
-                                        font.pixelSize: 12
-                                        color: Theme.textSecondary
+                                        font: Theme.typeBodySmall
+                                        color: row.enabled ? Theme.textOnSurfaceVariant : Theme.disabledContent
                                     }
                                     IconToolButton {
                                         id: removeButton
@@ -311,7 +325,6 @@ Item {
                                         // Stays focusable while invisible, so keyboard users can reach it.
                                         opacity: row.hovered || hovered || visualFocus || row.visualFocus ? 1 : 0
                                         iconSource: Theme.iconClose
-                                        iconSize: Theme.smallIcon
                                         tip: qsTr("Remove from list")
                                         onClicked: AppController.recentProjects.remove(row.index)
                                     }

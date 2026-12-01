@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
@@ -61,6 +60,21 @@ ListView {
 
     readonly property bool allFilteredOut: count === 0 && sourceModel !== null && sourceModel.count > 0
 
+    // Keyboard focus is always visible: without a current row the first one becomes current.
+    onActiveFocusChanged: {
+        if (activeFocus) {
+            keyboardFocus = true
+            if (currentIndex < 0 && count > 0)
+                currentIndex = 0
+        }
+    }
+    // The focus ring is for the keyboard only: a mouse or touch press hides it until the next key or Tab.
+    property bool keyboardFocus: false
+    TapHandler {
+        acceptedButtons: Qt.AllButtons
+        onPressedChanged: if (pressed) list.keyboardFocus = false
+    }
+
     Keys.onDeletePressed: {
         if (currentIndex < 0 || !deleteEnabled || !_isOpen(currentIndex))
             return
@@ -71,6 +85,7 @@ ListView {
     Keys.onReturnPressed: if (currentIndex >= 0) _activate(currentIndex)
     // The Menu key and Shift+F10 open the context menu of the current entry (like a right click).
     Keys.onPressed: event => {
+        keyboardFocus = true
         if (currentIndex >= 0 && (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)))) {
             const source = filter.sourceRow(currentIndex)
             if (source >= 0)
@@ -89,7 +104,10 @@ ListView {
         required property string projectId
 
         width: ListView.view.width
-        height: 52
+        height: 72
+        leftPadding: Theme.spacingL
+        rightPadding: Theme.spacingL
+        background: ListItemBackground { focused: list.activeFocus && list.keyboardFocus && entry.ListView.isCurrentItem }
         highlighted: ListView.isCurrentItem
         hoverEnabled: true
         onClicked: list.currentIndex = index
@@ -107,11 +125,14 @@ ListView {
 
         ToolTip.visible: hovered && description.length > 0
         ToolTip.text: description
-        ToolTip.delay: 800
+        ToolTip.delay: Theme.tooltipDelay
 
         contentItem: RowLayout {
-            spacing: 12
-            Icon { size: 24; source: list.iconSource }
+            spacing: Theme.spacingL
+            Icon {
+                source: list.iconSource
+                color: entry.highlighted ? Theme.textOnSecondaryContainer : Theme.textOnSurfaceVariant
+            }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 0
@@ -119,15 +140,15 @@ ListView {
                     Layout.fillWidth: true
                     text: entry.name
                     elide: Text.ElideRight
-                    font.weight: Font.Medium
-                    color: Theme.textPrimary
+                    font: Theme.typeBodyLarge
+                    color: entry.highlighted ? Theme.textOnSecondaryContainer : Theme.textOnSurface
                 }
                 Label {
                     Layout.fillWidth: true
                     text: entry.description.length > 0 ? entry.description : qsTr("No description")
                     elide: Text.ElideRight
-                    font.pixelSize: 12
-                    color: Theme.textSecondary
+                    font: Theme.typeBodyMedium
+                    color: entry.highlighted ? Theme.textOnSecondaryContainer : Theme.textOnSurfaceVariant
                 }
             }
             IconToolButton {

@@ -2,12 +2,10 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
-import QtQuick.Layouts
 import StructuraSystems
 
 // Chip in the top bar that shows the branch of the current online document. Opens a menu with all branches.
-Button {
+Chip {
     id: chip
 
     property string branchName
@@ -18,50 +16,21 @@ Button {
     /** The user wants a new branch that starts at the commit loaded in the document. */
     signal newBranchRequested()
 
-    implicitHeight: 32
-    topPadding: 0
-    bottomPadding: 0
-    leftPadding: 10
-    rightPadding: 8
-    hoverEnabled: true
-    opacity: enabled ? 1 : 0.5
+    interactive: true
+    maximumLabelWidth: 160
+    leadingIcon: Theme.iconBranch
+    trailingIcon: Theme.iconChevronDown
+    containerColor: detached ? Theme.warningContainer : "transparent"
+    contentColor: detached ? Theme.textOnWarningContainer : Theme.textOnSurface
     text: branchName.length > 0 ? branchName : qsTr("Branch")
     Accessible.name: qsTr("Branch %1").arg(text)
     ToolTip.visible: hovered && !menu.visible
     ToolTip.text: qsTr("Switch branch")
-    ToolTip.delay: 600
+    ToolTip.delay: Theme.tooltipDelay
 
-    onClicked: menu.popup(chip, 0, chip.height + 2)
+    onClicked: menu.popup(chip, 0, chip.height - 8)
 
-    background: Rectangle {
-        radius: height / 2
-        color: chip.down || menu.visible ? Theme.indicator
-                                         : chip.hovered ? Qt.alpha(Theme.indicator, 0.55) : "transparent"
-        border.width: 1
-        border.color: chip.detached ? Theme.warning : Theme.outline
-    }
-
-    contentItem: RowLayout {
-        spacing: 6
-
-        Icon {
-            size: 16
-            source: Theme.iconBranch
-        }
-        Label {
-            Layout.maximumWidth: 160
-            text: chip.text
-            elide: Text.ElideRight
-            font.weight: Font.Medium
-            color: Theme.textPrimary
-        }
-        Icon {
-            size: 12
-            source: Theme.iconChevronDown
-        }
-    }
-
-    Menu {
+    AppMenu {
         id: menu
 
         MenuItem {
@@ -100,9 +69,8 @@ Button {
             text: qsTr("New branch…")
             enabled: chip.enabled && !AppController.busy && AppController.connected
             icon.source: Theme.iconAdd
-            icon.color: "transparent"
-            icon.width: 18
-            icon.height: 18
+            icon.width: Theme.iconSizeSmall
+            icon.height: Theme.iconSizeSmall
             onTriggered: chip.newBranchRequested()
         }
     }

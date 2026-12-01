@@ -1,16 +1,12 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
 // Commit message input for the current online document.
-Dialog {
+AppDialog {
     id: dialog
 
-    parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
-    modal: true
     title: qsTr("Commit changes")
     width: 460
 
@@ -19,13 +15,15 @@ Dialog {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 8
+        spacing: Theme.spacingS
 
         Label {
             Layout.fillWidth: true
             text: qsTr("Describe what you changed. The message is stored with the commit on the server.")
             wrapMode: Text.Wrap
-            color: Theme.textSecondary
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodyMedium
+            color: Theme.textOnSurfaceVariant
         }
         TextArea {
             id: message
@@ -34,6 +32,8 @@ Dialog {
             placeholderText: qsTr("Commit message")
             wrapMode: TextEdit.Wrap
             selectByMouse: true
+            selectionColor: Theme.primary
+            selectedTextColor: Theme.textOnPrimary
             Keys.onPressed: event => {
                 if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                         && (event.modifiers & Qt.ControlModifier) && commitButton.enabled) {
@@ -45,20 +45,14 @@ Dialog {
     }
 
     footer: DialogFooter {
-        Button {
+        TextButton {
             text: qsTr("Cancel")
-            flat: true
             onClicked: dialog.reject()
         }
-        Button {
+        TextButton {
             id: commitButton
             text: qsTr("Commit")
-            highlighted: true
             enabled: message.text.trim().length > 0
-            icon.source: Theme.iconCommit
-            icon.color: "transparent"
-            icon.width: 18
-            icon.height: 18
             onClicked: dialog.accept()
         }
     }

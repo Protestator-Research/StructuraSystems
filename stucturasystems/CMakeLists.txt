@@ -49,7 +49,8 @@ set(SOURCES
         src/Models/Parser/Markdown/CommonmarkParser/utf8.c
         src/Models/Parser/Markdown/CommonmarkParser/utf8.h
         src/Models/Parser/Markdown/CommonmarkParser/xml.c
-        resources/Resources.qrc
+        icons/Symbols.qrc
+        fonts/Fonts.qrc
         ../packaging/icons/appicon.qrc
         docs/Docs.qrc
         src/Models/Libraries/CodeScanner.cpp
@@ -97,13 +98,28 @@ qt_add_qml_module(StructuraSystems
             qml/Main.qml
             qml/Theme.qml
             qml/components/ActionCard.qml
+            qml/components/AppDialog.qml
+            qml/components/AppToolTip.qml
+            qml/components/TooltipLabel.qml
+            qml/components/TooltipSurface.qml
+            qml/components/AppMenu.qml
             qml/components/BranchChip.qml
+            qml/components/ButtonBase.qml
+            qml/components/Chip.qml
+            qml/components/FocusRing.qml
             qml/components/DialogFooter.qml
             qml/components/Icon.qml
             qml/components/IconToolButton.qml
             qml/components/EmptyState.qml
+            qml/components/ExtendedFab.qml
+            qml/components/FilterField.qml
+            qml/components/FilledButton.qml
+            qml/components/StateLayer.qml
+            qml/components/TextButton.qml
+            qml/components/TonalButton.qml
             qml/components/InsertDivider.qml
             qml/components/LanguageChip.qml
+            qml/components/ListItemBackground.qml
             qml/components/LibrarySettings.qml
             qml/components/LineNumberGutter.qml
             qml/components/LanguageMenu.qml

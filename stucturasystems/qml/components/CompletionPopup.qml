@@ -152,18 +152,33 @@ Popup {
         return character !== "" && (/[\w:>~']/.test(character) || character > "\u007f");
     }
 
-    function _kindColor(kind) {
+    function _kindContainer(kind) {
         switch (kind) {
         case "snippet":
-            return Theme.warning;
+            return Theme.warningContainer;
         case "definition":
-            return Theme.accent;
+            return Theme.primaryContainer;
         case "usage":
-            return Theme.info;
+            return Theme.infoContainer;
         case "package":
-            return Theme.success;
+            return Theme.successContainer;
         default:
-            return Theme.textSecondary;
+            return Theme.surfaceContainerHighest;
+        }
+    }
+
+    function _kindOnContainer(kind) {
+        switch (kind) {
+        case "snippet":
+            return Theme.textOnWarningContainer;
+        case "definition":
+            return Theme.textOnPrimaryContainer;
+        case "usage":
+            return Theme.textOnInfoContainer;
+        case "package":
+            return Theme.textOnSuccessContainer;
+        default:
+            return Theme.textOnSurfaceVariant;
         }
     }
 
@@ -199,7 +214,10 @@ Popup {
     modal: false
     focus: false
     closePolicy: Popup.CloseOnPressOutside
-    Material.elevation: 6
+    // The style's own popup background draws container colour, corner radius and the elevation shadow.
+    Material.background: Theme.surfaceContainer
+    Material.roundedScale: Material.ExtraSmallScale
+    Material.elevation: 3
 
     onBlockedChanged: {
         if (blocked)
@@ -244,13 +262,6 @@ Popup {
         }
     }
 
-    background: Rectangle {
-        color: Theme.card
-        radius: 6
-        border.width: 1
-        border.color: Theme.outline
-    }
-
     contentItem: ListView {
         id: list
 
@@ -261,6 +272,8 @@ Popup {
         highlightMoveDuration: 0
         ScrollBar.vertical: ScrollBar {}
 
+        // Deliberate deviation from Material Design 3: the rows keep a compact height (editor affordance, like in IDEs)
+        // instead of the 48 dp touch target; the popup is operated with the keyboard while typing.
         delegate: ItemDelegate {
             id: row
 
@@ -269,9 +282,10 @@ Popup {
 
             width: ListView.view.width
             height: popup.rowHeight
+            background: ListItemBackground { }
             padding: 0
-            leftPadding: 8
-            rightPadding: 8
+            leftPadding: Theme.spacingS
+            rightPadding: Theme.spacingS
             topPadding: 0
             bottomPadding: 0
             focusPolicy: Qt.NoFocus
@@ -279,27 +293,25 @@ Popup {
             onClicked: popup.accept(row.index)
 
             contentItem: RowLayout {
-                spacing: 8
+                spacing: Theme.spacingS
 
                 Rectangle {
                     Layout.preferredWidth: 18
                     Layout.preferredHeight: 18
-                    radius: 4
-                    color: Qt.alpha(popup._kindColor(row.modelData.kind), Theme.dark ? 0.28 : 0.16)
+                    radius: Theme.shapeExtraSmall
+                    color: popup._kindContainer(row.modelData.kind)
 
                     Label {
                         anchors.centerIn: parent
                         text: popup._kindLetter(row.modelData.kind)
-                        font.pixelSize: 11
-                        font.weight: Font.DemiBold
-                        color: popup._kindColor(row.modelData.kind)
+                        font: Theme.typeLabelSmall
+                        color: popup._kindOnContainer(row.modelData.kind)
                     }
                 }
                 Label {
                     text: row.modelData.label
-                    font.family: Theme.monoFamily
-                    font.pixelSize: 13
-                    color: Theme.textPrimary
+                    font: Theme.typeCode
+                    color: Theme.textOnSurface
                     elide: Text.ElideRight
                 }
                 Item {
@@ -308,9 +320,8 @@ Popup {
                 Label {
                     Layout.maximumWidth: popup.width * 0.5
                     text: row.modelData.detail
-                    font.family: Theme.monoFamily
-                    font.pixelSize: 11
-                    color: Theme.textSecondary
+                    font: Theme.typeCodeSmall
+                    color: Theme.textOnSurfaceVariant
                     elide: Text.ElideMiddle
                 }
             }

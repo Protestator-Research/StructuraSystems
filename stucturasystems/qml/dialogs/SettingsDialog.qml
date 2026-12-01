@@ -1,12 +1,11 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import StructuraSystems
 
 // Application settings: working directory, server connection, libraries and appearance.
-Dialog {
+AppDialog {
     id: dialog
 
     readonly property var settings: AppController.settings
@@ -25,9 +24,6 @@ Dialog {
         }
     }
 
-    parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
-    modal: true
     title: qsTr("Settings")
     width: 520
     // Never taller than the window; the content scrolls.
@@ -59,20 +55,19 @@ Dialog {
         property url iconSource
 
         Layout.fillWidth: true
-        Layout.topMargin: 4
-        spacing: 8
+        Layout.topMargin: Theme.spacingXs
+        spacing: Theme.spacingS
 
-        Icon { size: 20; source: parent.iconSource }
+        Icon { source: parent.iconSource }
         Label {
             id: label
-            font.pixelSize: 15
-            font.weight: Font.Medium
-            color: Theme.textPrimary
+            font: Theme.typeTitleMedium
+            color: Theme.textOnSurface
         }
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: Theme.outline
+            color: Theme.outlineVariant
         }
     }
 
@@ -86,7 +81,7 @@ Dialog {
 
         ColumnLayout {
             width: scroll.availableWidth
-            spacing: 10
+            spacing: Theme.spacingM
 
             SectionHeader { text: qsTr("General"); iconSource: Theme.iconFolder }
             RowLayout {
@@ -96,10 +91,12 @@ Dialog {
                     Layout.fillWidth: true
                     placeholderText: qsTr("Working directory")
                     selectByMouse: true
+                    selectionColor: Theme.primary
+                    selectedTextColor: Theme.textOnPrimary
                 }
                 IconToolButton {
-                    iconSource: Theme.iconFolder
-                    tip: qsTr("Browse...")
+                    iconSource: Theme.iconOpenFolder
+                    tip: qsTr("Browse…")
                     onClicked: folderDialog.open()
                 }
             }
@@ -110,15 +107,19 @@ Dialog {
                 Layout.fillWidth: true
                 placeholderText: qsTr("Server address")
                 selectByMouse: true
+                selectionColor: Theme.primary
+                selectedTextColor: Theme.textOnPrimary
             }
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 10
+                spacing: Theme.spacingM
                 TextField {
                     id: username
                     Layout.fillWidth: true
                     placeholderText: qsTr("Username")
                     selectByMouse: true
+                    selectionColor: Theme.primary
+                    selectedTextColor: Theme.textOnPrimary
                 }
                 TextField {
                     id: password
@@ -127,6 +128,8 @@ Dialog {
                     echoMode: TextInput.Password
                     onTextEdited: dialog.passwordEdited = true
                     selectByMouse: true
+                    selectionColor: Theme.primary
+                    selectedTextColor: Theme.textOnPrimary
                 }
             }
             CheckBox {
@@ -138,9 +141,11 @@ Dialog {
                 Layout.fillWidth: true
                 visible: !dialog.settings.keychainAvailable
                 wrapMode: Text.WordWrap
+                lineHeightMode: Text.FixedHeight
+                lineHeight: Theme.lineHeightBodySmall
                 text: qsTr("The system keychain is not available. The password cannot be stored securely and is only kept until the application is closed.")
-                font.pixelSize: 12
-                color: Theme.textSecondary
+                font: Theme.typeBodySmall
+                color: Theme.textOnSurfaceVariant
             }
 
             SectionHeader { text: qsTr("Libraries"); iconSource: Theme.iconProject }
@@ -151,7 +156,7 @@ Dialog {
                 Layout.fillWidth: true
             }
 
-            SectionHeader { text: qsTr("Appearance"); iconSource: Theme.iconTheme }
+            SectionHeader { text: qsTr("Appearance"); iconSource: Theme.iconDarkMode }
             SegmentedControl {
                 id: theme
                 model: [qsTr("System"), qsTr("Light"), qsTr("Dark")]
@@ -160,19 +165,13 @@ Dialog {
     }
 
     footer: DialogFooter {
-        Button {
+        TextButton {
             text: qsTr("Cancel")
-            flat: true
             onClicked: dialog.reject()
         }
-        Button {
+        TextButton {
             text: qsTr("Save")
-            highlighted: true
             enabled: !dialog.settings.passwordLoading
-            icon.source: Theme.iconSave
-            icon.color: "transparent"
-            icon.width: 18
-            icon.height: 18
             onClicked: dialog.accept()
         }
     }

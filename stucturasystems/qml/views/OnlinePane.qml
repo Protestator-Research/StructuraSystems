@@ -19,7 +19,7 @@ Pane {
     signal removeUsageRequested(string usageId, string usedProjectName)
 
     padding: 0
-    Material.background: Theme.panel
+    Material.background: Theme.surfaceContainerLow
 
     ColumnLayout {
         anchors.fill: parent
@@ -27,17 +27,16 @@ Pane {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 16
-            Layout.rightMargin: 6
-            Layout.topMargin: 6
+            Layout.leftMargin: Theme.spacingL
+            Layout.rightMargin: Theme.spacingS
+            Layout.topMargin: Theme.spacingS
             spacing: 0
 
             Label {
                 Layout.fillWidth: true
                 text: qsTr("Online")
-                font.pixelSize: 18
-                font.weight: Font.Medium
-                color: Theme.textPrimary
+                font: Theme.typeTitleLarge
+                color: Theme.textOnSurface
             }
             IconToolButton {
                 iconSource: Theme.iconRefresh
@@ -53,76 +52,52 @@ Pane {
             }
         }
 
-        RowLayout {
+        // Status chip and connect button. A Flow, so that the button moves below the chip in a narrow panel
+        // instead of squeezing the chip.
+        Flow {
             Layout.fillWidth: true
-            Layout.margins: 12
-            Layout.topMargin: 6
-            spacing: 8
+            Layout.margins: Theme.spacingM
+            Layout.topMargin: Theme.spacingS
+            spacing: Theme.spacingS
 
-            // Connection status chip
-            Rectangle {
-                implicitWidth: statusRow.implicitWidth + 20
-                implicitHeight: 28
-                radius: 14
-                color: Qt.alpha(AppController.connected ? Theme.success : Theme.textSecondary, Theme.dark ? 0.2 : 0.12)
-                border.width: 1
-                border.color: Qt.alpha(AppController.connected ? Theme.success : Theme.textSecondary, 0.45)
+            // As high as the button, so that the chip is centred on the same line.
+            Item {
+                implicitWidth: statusChip.implicitWidth
+                implicitHeight: connectButton.implicitHeight
 
-                Row {
-                    id: statusRow
-                    anchors.centerIn: parent
-                    spacing: 6
-                    Icon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        size: 16
-                        source: Theme.iconConnection
-                    }
-                    Label {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: AppController.connected ? qsTr("Connected") : qsTr("Disconnected")
-                        font.pixelSize: 12
-                        font.weight: Font.Medium
-                        color: AppController.connected ? Theme.success : Theme.textSecondary
-                    }
+                Chip {
+                    id: statusChip
+
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: AppController.connected ? qsTr("Connected") : qsTr("Disconnected")
+                    leadingIcon: Theme.iconConnection
+                    containerColor: AppController.connected ? Theme.successContainer : Theme.surfaceContainerHighest
+                    contentColor: AppController.connected ? Theme.textOnSuccessContainer : Theme.textOnSurfaceVariant
                 }
             }
-            Item { Layout.fillWidth: true }
-            Button {
+            FilledButton {
+                id: connectButton
+
+                filled: !AppController.connected
                 text: AppController.connected ? qsTr("Disconnect") : qsTr("Connect")
-                flat: AppController.connected
-                highlighted: !AppController.connected
                 enabled: !AppController.busy
-                icon.source: Theme.iconConnect
-                icon.color: "transparent"
-                icon.width: 18
-                icon.height: 18
                 onClicked: AppController.connected ? AppController.disconnectFromBackend()
                                                    : AppController.connectToBackend()
             }
         }
 
-        TextField {
+        FilterField {
             id: search
 
             Layout.fillWidth: true
-            Layout.leftMargin: 12
-            Layout.rightMargin: 12
-            Layout.bottomMargin: 6
+            Layout.leftMargin: Theme.spacingM
+            Layout.rightMargin: Theme.spacingM
+            Layout.bottomMargin: Theme.spacingS
             placeholderText: qsTr("Filter projects")
-            leftPadding: 34
             visible: AppController.connected && AppController.onlineProjects.count > 0
-            selectByMouse: true
-            Accessible.name: qsTr("Filter projects")
             Keys.onDownPressed: list.focusFirst()
-            Keys.onEscapePressed: text = ""
             onAccepted: list.focusFirst()
 
-            Icon {
-                x: 10
-                anchors.verticalCenter: parent.verticalCenter
-                size: 16
-                source: Theme.iconSearch
-            }
         }
 
         Item {
@@ -147,23 +122,20 @@ Pane {
                 anchors.centerIn: parent
                 visible: AppController.connected && list.allFilteredOut
                 text: qsTr("No matching projects")
-                color: Theme.textSecondary
+                color: Theme.textOnSurfaceVariant
             }
 
             EmptyState {
                 anchors.fill: parent
                 visible: !AppController.connected
                 iconSource: Theme.iconCloud
-                iconSize: 56
                 title: qsTr("Not connected")
                 text: qsTr("Connect to your SysML v2 server to browse and edit online projects. "
                            + "The server address and your credentials are set in the settings.")
 
-                Button {
+                TextButton {
                     text: qsTr("Open settings")
-                    flat: true
                     icon.source: Theme.iconSettings
-                    icon.color: "transparent"
                     onClicked: pane.settingsRequested()
                 }
             }
@@ -172,14 +144,12 @@ Pane {
                 anchors.fill: parent
                 visible: AppController.connected && AppController.onlineProjects.count === 0
                 iconSource: Theme.iconOnlineProject
-                iconSize: 56
                 title: qsTr("No online projects")
                 text: qsTr("The server does not list any projects yet. Create one or refresh the list.")
 
-                Button {
+                FilledButton {
                     text: qsTr("New online project")
                     icon.source: Theme.iconNewProject
-                    icon.color: "transparent"
                     onClicked: pane.newProjectRequested()
                 }
             }
@@ -187,7 +157,7 @@ Pane {
     }
 
     // Context menu of an online project: open it, and the project usages of the current document. The project is kept by its id.
-    Menu {
+    AppMenu {
         id: projectMenu
 
         readonly property var states: AppController.UsageState
@@ -246,7 +216,7 @@ Pane {
             visible: projectMenu.usageState !== projectMenu.states.Self && projectMenu.usageState !== projectMenu.states.Used
             height: visible ? implicitHeight : 0
             enabled: projectMenu.usageState === projectMenu.states.Ready && projectMenu.idle
-            text: qsTr("Add as usage to \"%1\"...").arg(projectMenu.document ? projectMenu.document.title : "")
+            text: qsTr("Add as usage to \"%1\"…").arg(projectMenu.document ? projectMenu.document.title : "")
             onTriggered: pane.addUsageRequested(projectMenu.projectId, projectMenu.projectName)
         }
         MenuItem {
@@ -269,7 +239,7 @@ Pane {
             visible: projectMenu.usageState === projectMenu.states.Used
             height: visible ? implicitHeight : 0
             enabled: projectMenu.idle
-            text: qsTr("Remove usage...")
+            text: qsTr("Remove usage…")
             onTriggered: pane.removeUsageRequested(projectMenu.usageId, projectMenu.projectName)
         }
 
@@ -278,13 +248,13 @@ Pane {
             visible: projectMenu.usageState === projectMenu.states.Self
             height: visible ? implicitHeight : 0
             enabled: AppController.connected && projectMenu.idle
-            text: qsTr("Add project usage...")
+            text: qsTr("Add project usage…")
             onTriggered: pane.addUsagePickerRequested()
         }
         MenuItem {
             visible: projectMenu.usageState === projectMenu.states.Self || projectMenu.usageState === projectMenu.states.Used
             height: visible ? implicitHeight : 0
-            text: qsTr("Manage project usages...")
+            text: qsTr("Manage project usages…")
             onTriggered: pane.manageUsagesRequested()
         }
     }

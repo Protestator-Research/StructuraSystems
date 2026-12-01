@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import StructuraSystems
 
 // Scrollable list of element cards of one document plus the "New element" button.
@@ -12,7 +11,7 @@ Item {
     property DocumentModel document
     /** No editing while a background job (commit, upload, parse) works on the same elements, an older commit is shown or the document is read-only. */
     readonly property bool locked: AppController.busy || (document !== null && (document.detached || document.readOnly))
-    readonly property int sideMargin: 24
+    readonly property int sideMargin: Theme.spacingXl
 
     property int _pendingEditRow: -1
     property int _flashRow: -1
@@ -91,8 +90,8 @@ Item {
         anchors.fill: parent
         model: view.document
         clip: true
-        topMargin: 8
-        bottomMargin: 96
+        topMargin: Theme.spacingS
+        bottomMargin: fab.height + 3 * Theme.spacingL
         boundsBehavior: Flickable.StopAtBounds
         // Keeps cards (and an open editor with unsaved text) alive while they are scrolled out of view.
         cacheBuffer: 4000
@@ -185,34 +184,22 @@ Item {
         anchors.centerIn: parent
         visible: view.document !== null && view.document.count === 0
         text: qsTr("This document is empty. Use \"New element\" to add content.")
-        color: Theme.textSecondary
+        color: Theme.textOnSurfaceVariant
     }
 
     // ---------------------------------------------------------------- extended FAB
-    Button {
+    ExtendedFab {
         id: fab
 
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.margins: 24
+        anchors.margins: Theme.spacingL
         text: qsTr("New element")
         enabled: view.document !== null && !view.locked
-        icon.source: Theme.iconAdd
-        icon.width: 22
-        icon.height: 22
-        icon.color: "transparent"
-        font.weight: Font.Medium
-        leftPadding: 18
-        rightPadding: 22
-        implicitHeight: 48
-        Material.elevation: 4
-        Material.roundedScale: Material.LargeScale
-        Material.background: Theme.primaryContainer
-        Material.foreground: Theme.onPrimaryContainer
-        Accessible.name: text
+        iconSource: Theme.iconAdd
         ToolTip.visible: hovered
         ToolTip.text: qsTr("Append a new element to the document")
-        ToolTip.delay: 700
+        ToolTip.delay: Theme.tooltipDelay
 
         onClicked: fabMenu.popup(fab, fab.width - fabMenu.implicitWidth, -fabMenu.implicitHeight - 4)
 
@@ -226,7 +213,7 @@ Item {
     }
 
     // ---------------------------------------------------------------- delete confirmation
-    Dialog {
+    AppDialog {
         id: deleteDialog
 
         property int row: -1
@@ -236,25 +223,16 @@ Item {
             open()
         }
 
-        parent: Overlay.overlay
-        anchors.centerIn: Overlay.overlay
-        modal: true
         width: 400
         title: qsTr("Delete element?")
         footer: DialogFooter {
-            Button {
+            TextButton {
                 text: qsTr("Cancel")
-                flat: true
                 onClicked: deleteDialog.reject()
             }
-            Button {
+            TextButton {
                 text: qsTr("Delete")
-                highlighted: true
-                Material.accent: Theme.dangerFill
-                icon.source: Theme.iconTrash
-                icon.color: "transparent"
-                icon.width: 18
-                icon.height: 18
+                destructive: true
                 onClicked: deleteDialog.accept()
             }
         }
@@ -262,6 +240,8 @@ Item {
         Label {
             text: qsTr("The element will be removed from the document. This cannot be undone.")
             wrapMode: Text.Wrap
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodyMedium
             width: deleteDialog.availableWidth
         }
         onAccepted: {

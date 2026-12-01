@@ -15,8 +15,8 @@ Structura Systems is a desktop tool for SysML v2 models. A project is a document
 
 ## The window
 
-- **Navigation rail** (left): Explorer for your local projects, Online for projects on a server, Twins for digital twins. Click a destination again to hide the side panel. At the bottom you find Help (opens this Quickstart), About and Settings.
-- **Editor** (center): every open project is a tab. The toolbar above the cards has the buttons for splitting the editor, saving, checking (parse), committing, uploading and switching the theme.
+- **Navigation rail** (left): Explorer for your local projects, Online for projects on a server, Twins for digital twins. Click a destination again to hide the side panel.
+- **Editor** (center): every open project is a tab. The toolbar above the cards has the buttons for splitting the editor, saving, checking (parse), committing, uploading and switching the theme. At its right end are the Settings button and the More menu, which opens this Quickstart and the About dialog.
 - **Problems sheet** (bottom): lists what the parser found. Drag its edge to resize it.
 - **Status bar**: shows the last message, the number of elements and whether you are connected to a server.
 
@@ -80,4 +80,4 @@ Open an online project, then switch to Twins in the navigation rail. The panel l
 | `Alt+F4` (Windows), `Ctrl+Q` (Linux, macOS) | Quit |
 | `Ctrl+Enter` or `Esc` | Apply or cancel editing of a card |
 
-You can close this tab with `Ctrl+W`. Open it again any time with Help in the navigation rail, or with the Quickstart card on the start page (shown while no document is open).
+You can close this tab with `Ctrl+W`. Open it again any time from the More menu in the toolbar, or with the Quickstart card on the start page (shown while no document is open).
