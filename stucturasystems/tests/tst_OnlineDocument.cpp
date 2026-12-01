@@ -11,6 +11,7 @@
 #include <boost/uuid/uuid_io.hpp>
 #include <kerml/root/elements/Element.h>
 #include <kerml/root/elements/Relationship.h>
+#include <kerml/root/namespaces/Namespace.h>
 #include <nlohmann/json.hpp>
 #include <sysmlv2/rest/entities/Commit.h>
 #include <sysmlv2/rest/entities/Project.h>
@@ -74,6 +75,142 @@ class OnlineDocumentTests : public QObject {
     Q_OBJECT
 
 private slots:
+    /** The root and memberships are added to the original container without copying blocks. */
+    void inPlaceDocumentRootInitialization() {
+        using namespace KerML::Entities;
+        auto a = std::make_shared<TextualRepresentation>("Markdown", "A");
+        auto b = std::make_shared<TextualRepresentation>("Markdown", "B");
+        const auto unrelated = elementOf({{"@id", newId()}, {"@type", "Package"}, {"declaredName", "Other"}});
+        std::vector<std::shared_ptr<Element>> elements{a, unrelated, b};
+        const auto root = ensureDocumentRootPackage(elements, "Document");
+        QVERIFY(root != nullptr);
+        QVERIFY(root != unrelated);
+        QCOMPARE(elements.size(), std::size_t(6));
+        QVERIFY(std::find(elements.begin(), elements.end(), unrelated) != elements.end());
+        const auto ordered = orderedDocumentBlocks(elements);
+        QCOMPARE(ordered.size(), std::size_t(2));
+        QVERIFY(ordered[0] == a);
+        QVERIFY(ordered[1] == b);
+        QVERIFY(a->owner() == root);
+        QVERIFY(b->owner() == root);
+        const auto relationships = root->ownedRelationship();
+        QCOMPARE(relationships.size(), std::size_t(2));
+        QVERIFY(a->owningRelationship() == relationships[0]);
+        QVERIFY(b->owningRelationship() == relationships[1]);
+        const auto before = elements;
+        QVERIFY(ensureDocumentRootPackage(elements, "Document") == root);
+        QVERIFY(elements == before);
+        QVERIFY(root->ownedRelationship() == relationships);
+        // A content edit affects the original object in Elements, not a copy.
+        a->setBody("Edited A");
+        QVERIFY(orderedDocumentBlocks(elements).front()->body() == "Edited A");
+        for (const auto &element : elements)
+            disposeLinks(*element);
+    }
+
+    /** Edits change only the affected objects and preserve document order after serialization. */
+    void inPlaceDocumentStructureLifecycle() {
+        using namespace KerML::Entities;
+        auto a = std::make_shared<TextualRepresentation>("Markdown", "A");
+        auto b = std::make_shared<TextualRepresentation>("Markdown", "B");
+        auto c = std::make_shared<TextualRepresentation>("Markdown", "C");
+        std::vector<std::shared_ptr<Element>> elements{a, b, c};
+        const auto root = ensureDocumentRootPackage(elements, "Document");
+        QVERIFY(root != nullptr);
+        QCOMPARE(elements.size(), std::size_t(7));
+        const auto originalElements = elements;
+        const auto ma = a->owningRelationship();
+        const auto mb = b->owningRelationship();
+        const auto mc = c->owningRelationship();
+        QVERIFY(ma && mb && mc);
+
+        // Move the last block to the front without replacing any object.
+        moveDocumentBlock(root, 2, 0);
+        QVERIFY(elements == originalElements);
+        QVERIFY(root->ownedRelationship() == (std::vector<std::shared_ptr<Relationship>>{mc, ma, mb}));
+        QVERIFY(orderedDocumentBlocks(elements) == (std::vector<std::shared_ptr<TextualRepresentation>>{c, a, b}));
+        QVERIFY(a->owningRelationship() == ma);
+        QVERIFY(c->owningRelationship() == mc);
+        const auto ns = std::dynamic_pointer_cast<Namespace>(root);
+        QVERIFY(ns != nullptr);
+        QVERIFY(ns->ownedMember() == (std::vector<std::shared_ptr<Element>>{c, a, b}));
+
+        // Inserting a block creates exactly one block and one membership.
+        auto d = std::make_shared<TextualRepresentation>("Markdown", "D");
+        insertDocumentBlock(elements, root, d, 1);
+        QCOMPARE(elements.size(), std::size_t(9));
+        const auto md = d->owningRelationship();
+        QVERIFY(md != nullptr);
+        QVERIFY(d->owner() == root);
+        QVERIFY(root->ownedRelationship() == (std::vector<std::shared_ptr<Relationship>>{mc, md, ma, mb}));
+        QVERIFY(orderedDocumentBlocks(elements) == (std::vector<std::shared_ptr<TextualRepresentation>>{c, d, a, b}));
+
+        // Removing A removes exactly A and its membership.
+        removeDocumentBlock(elements, root, 2);
+        QCOMPARE(elements.size(), std::size_t(7));
+        QVERIFY(std::find(elements.begin(), elements.end(), a) == elements.end());
+        QVERIFY(std::find(elements.begin(), elements.end(), ma) == elements.end());
+        QVERIFY(root->ownedRelationship() == (std::vector<std::shared_ptr<Relationship>>{mc, md, mb}));
+        QVERIFY(ns->ownedMember() == (std::vector<std::shared_ptr<Element>>{c, d, b}));
+        QVERIFY(c->owningRelationship() == mc);
+        QVERIFY(d->owningRelationship() == md);
+        QVERIFY(b->owningRelationship() == mb);
+        QVERIFY(orderedDocumentBlocks(elements) == (std::vector<std::shared_ptr<TextualRepresentation>>{c, d, b}));
+
+        // Simulate a server response whose outer element order differs from the document order.
+        json serialized = json::array();
+        for (const auto &element : elements)
+            serialized.push_back(json::parse(element->serializeToJson()));
+        std::reverse(serialized.begin(), serialized.end());
+        std::vector<std::shared_ptr<Element>> downloaded;
+        for (const auto &entity : SysMLv2::SysMLv2Deserializer::deserializeJsonArray(serialized.dump())) {
+            const auto element = std::dynamic_pointer_cast<Element>(entity);
+            QVERIFY(element != nullptr);
+            downloaded.push_back(element);
+        }
+        QCOMPARE(downloaded.size(), elements.size());
+        std::vector<std::string> warnings;
+        const auto restored = orderedDocumentBlocks(downloaded, &warnings);
+        QVERIFY(warnings.empty());
+        QCOMPARE(restored.size(), std::size_t(3));
+        const auto restoredRoot = findDocumentRootPackage(downloaded);
+        QVERIFY(restoredRoot != nullptr);
+        QVERIFY(restoredRoot->getId() == root->getId());
+        const std::vector<std::shared_ptr<TextualRepresentation>> expected{c, d, b};
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            QVERIFY(restored[i]->getId() == expected[i]->getId());
+            QVERIFY(restored[i]->body() == expected[i]->body());
+            QVERIFY(restored[i]->owner() == restoredRoot);
+            QVERIFY(restored[i]->owningRelationship() != nullptr);
+            QVERIFY(restored[i]->owningRelationship()->getId() == expected[i]->owningRelationship()->getId());
+        }
+        for (const auto &element : downloaded)
+            disposeLinks(*element);
+        for (const auto &element : elements)
+            disposeLinks(*element);
+    }
+
+    /** An empty document keeps its root, including after the last block is removed. */
+    void inPlaceEmptyDocumentRoot() {
+        using namespace KerML::Entities;
+        std::vector<std::shared_ptr<Element>> elements;
+        const auto root = ensureDocumentRootPackage(elements, "EmptyDocument");
+        QVERIFY(root != nullptr);
+        QCOMPARE(elements.size(), std::size_t(1));
+        QVERIFY(root->ownedRelationship().empty());
+        QVERIFY(ensureDocumentRootPackage(elements, "EmptyDocument") == root);
+        auto block = std::make_shared<TextualRepresentation>("Markdown", "A");
+        insertDocumentBlock(elements, root, block, 0);
+        QCOMPARE(elements.size(), std::size_t(3));
+        removeDocumentBlock(elements, root, 0);
+        QCOMPARE(elements.size(), std::size_t(1));
+        QVERIFY(elements.front() == root);
+        QVERIFY(root->ownedRelationship().empty());
+        QVERIFY(ensureDocumentRootPackage(elements, "EmptyDocument") == root);
+        QCOMPARE(elements.size(), std::size_t(1));
+        disposeLinks(*root);
+    }
+
     void projectWithoutCommitsOpensAsEmptyDocument() {
         DocumentModel document(project(), nullptr, std::vector<std::shared_ptr<KerML::Entities::Element>>{});
         QVERIFY(document.isOnline());
