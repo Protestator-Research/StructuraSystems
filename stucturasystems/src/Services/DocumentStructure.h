@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <vector>
 #include <string>
@@ -46,4 +47,47 @@ namespace StructuraSystems::Client{
         const std::vector<std::shared_ptr<KerML::Entities::TextualRepresentation>>& blocks,
         const std::shared_ptr<KerML::Entities::Element>& previousRoot = nullptr
     );
+
+    /**
+     * @brief Finds or creates the document root and attaches unowned blocks in document order.
+     * @param elements The authoritative element container, modified in place.
+     * @param packageName Name of a new root; also used to recognize an empty document root.
+     * @return The existing or newly created root package, including for an empty document.
+     * @note Does not mark the document modified or perform a commit.
+     * @throws std::invalid_argument If the document contains ambiguous or unsupported ownership.
+     */
+    std::shared_ptr<KerML::Entities::Element> ensureDocumentRootPackage(
+        std::vector<std::shared_ptr<KerML::Entities::Element>>& elements,
+        const std::string& packageName);
+
+    /**
+     * @brief Moves an existing document membership to a new block index (zero-based).
+     * @note No model elements are recreated. Non-document relationships are retained.
+     * @throws std::out_of_range If either block index is invalid.
+     */
+    void moveDocumentBlock(const std::shared_ptr<KerML::Entities::Element>& root,
+                           std::size_t from, std::size_t to);
+
+    /**
+     * @brief Adds an unowned block and its owning membership at the given block index.
+     * @param elements The authoritative element container, containing the root.
+     * @param root The document root package.
+     * @param block The actual block object, possibly already in elements (legacy document).
+     * @param index Zero-based insertion index, including the end of the document.
+     */
+    void insertDocumentBlock(
+        std::vector<std::shared_ptr<KerML::Entities::Element>>& elements,
+        const std::shared_ptr<KerML::Entities::Element>& root,
+        const std::shared_ptr<KerML::Entities::TextualRepresentation>& block,
+        std::size_t index);
+
+    /**
+     * @brief Removes a document block and its owning membership from the graph and container.
+     * @note Only leaf blocks without references from unrelated elements can be removed.
+     * The root is retained even after removing the last block.
+     */
+    void removeDocumentBlock(
+        std::vector<std::shared_ptr<KerML::Entities::Element>>& elements,
+        const std::shared_ptr<KerML::Entities::Element>& root,
+        std::size_t index);
 }
