@@ -25,7 +25,10 @@
 #include <kerml/root/annotations/TextualRepresentation.h>
 #include <sysmlv2/Parser.h>
 #include <sysmlv2/ParserError.h>
-#include <sysmlv2/rest/entities/JSONEntities.h>
+#include <sysml/model/ElementFactory.h>
+#include <sysmlv2/rest/entities/Branch.h>
+#include <sysmlv2/rest/entities/DataVersion.h>
+#include <boost/uuid/random_generator.hpp>
 #include <sysmlv2/rest/entities/Project.h>
 #include <sysmlv2/rest/entities/Commit.h>
 #include <sysmlv2/service/implementation/ElementNavigationService.h>
@@ -106,8 +109,18 @@ namespace StructuraSystems::Client {
         Outline = new ElementTreeModel(this);
         if (Commit != nullptr) {
             SysMLv2::API::ElementNavigationService elementService;
-            Elements = elementService.getElements(Project, Commit);
+            // The local project list retains its commit payloads. Take an independent
+            // working graph once, so ownership changes and disposal do not mutate that cache.
+            const auto stored = elementService.getElements(Project, Commit);
+            std::vector<std::string> jsons;
+            jsons.reserve(stored.size());
+            for (const auto &element : stored)
+                if (element)
+                    jsons.push_back(element->serializeToJson());
+            if (!jsons.empty())
+                Elements = SysMLv2::Entities::createElementsFromJson(jsons);
         }
+        initializeDocumentStructure();
         loadRows();
     }
 
@@ -120,50 +133,35 @@ namespace StructuraSystems::Client {
         IsOnline(true),
         IsLocalFile(false) {
         Outline = new ElementTreeModel(this);
+        initializeDocumentStructure();
         loadRows();
     }
 
     DocumentModel::~DocumentModel() {
-    clearDocumentStructure();
+        releaseDocumentElements();
+    }
+
+    void DocumentModel::initializeDocumentStructure() {
+        const auto originalSize = Elements.size();
+        try {
+            DocumentRoot = ensureDocumentRootPackage(Elements, title().toStdString());
+        } catch (...) {
+            releaseDocumentElements();
+            throw;
+        }
+        AutomaticStructurePending = Elements.size() != originalSize;
     }
 
     void DocumentModel::loadRows() {
-        // Loading a different commit starts a new local graph.
-        clearDocumentStructure();
-        auto orderedElements = Elements;
-        // A real document root determines the order; legacy online commits
-        // fall back to the order received from the server.
-        if ((IsOnline && Commit != nullptr) || findDocumentRootPackage(Elements)) {
-            const auto blocks = orderedDocumentBlocks(Elements);
-            orderedElements.assign(blocks.begin(), blocks.end());
-        }
-
-        for (const auto &element : orderedElements) {
-            if (element == nullptr)
-                continue;
-
-            auto type = element->getType();
-            std::transform(type.begin(), type.end(), type.begin(), ::tolower);
-
-            if (type != SysMLv2::REST::TEXTUAL_REPRESENTATION_TYPE)
-                continue;
-
-            auto textualRepresentation =
-                std::dynamic_pointer_cast<KerML::Entities::TextualRepresentation>(element);
-
-            if (textualRepresentation == nullptr)
-                continue;
-
+        // Membership order, not the storage order of Elements, determines the rows.
+        const auto blocks = orderedDocumentBlocks(Elements);
+        for (const auto &block : blocks) {
             Row row;
-            row.Element = std::move(textualRepresentation);
+            row.Element = block;
             row.ElementTree = new ElementTreeModel(this);
             updateHeader(row);
             Rows.push_back(std::move(row));
         }
-
-        syncElementOrder();
-        syncDocumentStructure();
-
         rebuildTableOfContents();
     }
 
@@ -391,13 +389,28 @@ namespace StructuraSystems::Client {
         if (!IsOnline)
             return false;
 
+        // Validate and initialize the incoming graph before replacing the current document.
+        const auto originalSize = elements.size();
+        std::shared_ptr<KerML::Entities::Element> root;
+        try {
+            root = ensureDocumentRootPackage(elements, title().toStdString());
+        } catch (const std::exception &ex) {
+            for (const auto &element : elements)
+                if (element)
+                    KerML::Entities::disposeLinks(*element);
+            emit structureOperationFailed(QString::fromUtf8(ex.what()));
+            return false;
+        }
         ++ContentEpoch;   // running parses were computed from the old commit
         beginResetModel();
-        Commit = std::move(commit);
-        Elements = std::move(elements);
         for (auto &row : Rows)
             row.ElementTree->deleteLater();
         Rows.clear();
+        releaseDocumentElements();
+        Commit = std::move(commit);
+        AutomaticStructurePending = elements.size() != originalSize;
+        Elements = std::move(elements);
+        DocumentRoot = std::move(root);
         loadRows();
         InstanceElements.clear();
         ParserProblems.clear();
@@ -434,7 +447,6 @@ namespace StructuraSystems::Client {
         if (entry.Element->body() == newBody)
             return;
         entry.Element->setBody(newBody);
-        syncDocumentStructureBlock(row);
         updateHeader(entry);
         markEdited(row, {BodyRole, HeaderTitleRole, HeaderAuthorRole});
         rebuildTableOfContents();
@@ -449,7 +461,6 @@ namespace StructuraSystems::Client {
         if (previous == normalized)
             return;
         entry.Element->setLanguage(storedLanguage(normalized).toStdString());
-        syncDocumentStructureBlock(row);
         updateHeader(entry);
         markEdited(row, {LanguageRole, HeaderTitleRole, HeaderAuthorRole});
         rebuildTableOfContents();
@@ -495,74 +506,39 @@ namespace StructuraSystems::Client {
             emit problemRowsChanged();
     }
 
-    void DocumentModel::syncElementOrder() {
-        // The textual representations occupy the same slots in Elements as before, but in the order of the rows.
-        size_t next = 0;
-        for (auto &element : Elements) {
-            if (next >= Rows.size())
-                break;
-            const bool isRowElement = std::any_of(Rows.begin(), Rows.end(), [&element](const Row &row) {
-                return std::static_pointer_cast<KerML::Entities::Element>(row.Element) == element;
-            });
-            if (isRowElement)
-                element = Rows[next++].Element;
-        }
-    }
-    
     const std::vector<std::shared_ptr<KerML::Entities::Element>> &DocumentModel::documentStructure() const {
-        return LocalDocumentStructure;
+        return Elements;
     }
 
-    void DocumentModel::clearDocumentStructure() {
-        // Only the private copies are disposed, never Elements or InstanceElements.
-        for (const auto &element : LocalDocumentStructure)
+    std::shared_ptr<KerML::Entities::Element> DocumentModel::documentRoot() const {
+        return DocumentRoot;
+    }
+
+    void DocumentModel::releaseDocumentElements() {
+        // Only this document's working graph is released. The parser workspace owns InstanceElements.
+        for (const auto &element : Elements)
             if (element)
                 KerML::Entities::disposeLinks(*element);
-        LocalDocumentStructure.clear();
-    }
-
-    void DocumentModel::syncDocumentStructure() {
-        std::vector<std::shared_ptr<KerML::Entities::TextualRepresentation>> blocks;
-        blocks.reserve(Rows.size());
-        for (const auto &row : Rows)
-            blocks.push_back(row.Element);
-
-        const auto root = LocalDocumentStructure.empty()
-            ? findDocumentRootPackage(Elements) : LocalDocumentStructure.front();
-        auto updated = createDocumentStructure(title().toStdString(), blocks, root);
-        clearDocumentStructure();
-        LocalDocumentStructure = std::move(updated);
-        qDebug().noquote() << "[DocumentStructure] Local root:"
-                           << elementIdString(LocalDocumentStructure.front())
-                           << "| Owned relationships:"
-                           << LocalDocumentStructure.front()->ownedRelationship().size();
-    }
-
-    void DocumentModel::syncDocumentStructureBlock(int row) {
-        const auto &block = Rows[row].Element;
-        for (const auto &element : LocalDocumentStructure) {
-            if (element->getId() != block->getId())
-                 continue;
-            if (auto copy = std::dynamic_pointer_cast<KerML::Entities::TextualRepresentation>(element)) {
-                copy->setBody(block->body());
-                copy->setLanguage(block->language());
-                return;
-            }
-        }
+        DocumentRoot.reset();
+        Elements.clear();
     }
 
     void DocumentModel::moveRow(int from, int to) {
         if (Detached || !validRow(from) || !validRow(to) || from == to)
             return;
 
+        try {
+            moveDocumentBlock(DocumentRoot, std::size_t(from), std::size_t(to));
+        } catch (const std::exception &ex) {
+            emit structureOperationFailed(QString::fromUtf8(ex.what()));
+            return;
+        }
         beginMoveRows(QModelIndex(), from, from, QModelIndex(), to > from ? to + 1 : to);
         auto moved = std::move(Rows[from]);
         Rows.erase(Rows.begin() + from);
         Rows.insert(Rows.begin() + to, std::move(moved));
         endMoveRows();
 
-        syncElementOrder();
-        syncDocumentStructure();
         rebuildTableOfContents();
         followRowChange();
         setModified(true);
@@ -577,24 +553,18 @@ namespace StructuraSystems::Client {
         const auto normalized = normalizeLanguage(language);
         auto element = std::make_shared<KerML::Entities::TextualRepresentation>(storedLanguage(normalized).toStdString(), std::string());
 
-        // Position in Elements: directly before the element that is currently at the requested row, else behind the last row.
-        auto position = Elements.end();
-        if (row < int(Rows.size())) {
-            position = std::find(Elements.begin(), Elements.end(), std::static_pointer_cast<KerML::Entities::Element>(Rows[row].Element));
-        } else if (!Rows.empty()) {
-            position = std::find(Elements.begin(), Elements.end(), std::static_pointer_cast<KerML::Entities::Element>(Rows.back().Element));
-            if (position != Elements.end())
-                ++position;
+        try {
+            insertDocumentBlock(Elements, DocumentRoot, element, std::size_t(row));
+        } catch (const std::exception &ex) {
+            emit structureOperationFailed(QString::fromUtf8(ex.what()));
+            return;
         }
-
         beginInsertRows(QModelIndex(), row, row);
-        Elements.insert(position, element);
         Row entry;
         entry.Element = element;
         entry.ElementTree = new ElementTreeModel(this);
         Rows.insert(Rows.begin() + row, std::move(entry));
         endInsertRows();
-        syncDocumentStructure();
 
         rebuildTableOfContents();
         followRowChange();
@@ -607,13 +577,16 @@ namespace StructuraSystems::Client {
         if (Detached || !validRow(row))
             return;
 
-        const auto element = std::static_pointer_cast<KerML::Entities::Element>(Rows[row].Element);
+        try {
+            removeDocumentBlock(Elements, DocumentRoot, std::size_t(row));
+        } catch (const std::exception &ex) {
+            emit structureOperationFailed(QString::fromUtf8(ex.what()));
+            return;
+        }
         beginRemoveRows(QModelIndex(), row, row);
         Rows[row].ElementTree->deleteLater();
         Rows.erase(Rows.begin() + row);
-        Elements.erase(std::remove(Elements.begin(), Elements.end(), element), Elements.end());
         endRemoveRows();
-        syncDocumentStructure();
 
         rebuildTableOfContents();
         followRowChange();
@@ -662,10 +635,33 @@ namespace StructuraSystems::Client {
         }
 
         StructuraSystemsParser parser;
-        parser.writeFile(path, Elements);
+        // File writers consume the text in document order, not the storage order of the graph.
+        std::vector<std::shared_ptr<KerML::Entities::Element>> texts;
+        texts.reserve(Rows.size());
+        for (const auto &row : Rows)
+            texts.push_back(row.Element);
+        if (fileFormatIsWritable(path))
+            parser.writeFile(path, texts);
+        else
+            parser.writeFile(path, Elements);
 
         if (!QFile::exists(path))
             return false;
+        // Refresh the in-memory file project as loadFile does. Its payloads must not
+        // alias the working graph, otherwise reopening the file would use stale data.
+        if (!IsOnline && IsLocalFile && fileFormatIsWritable(path) && Project->getDefaultBranch()) {
+            try {
+                auto saved = std::make_shared<SysMLv2::REST::Commit>("Saved to Filesystem", Project);
+                for (const auto &element : parser.readFile(path))
+                    saved->addChange(std::make_shared<SysMLv2::REST::DataVersion>(boost::uuids::random_generator()(), element));
+                Project->getDefaultBranch()->setHead(saved);
+                Commit = std::move(saved);
+                emit identityChanged();
+            } catch (const std::exception &ex) {
+                emit structureOperationFailed(QString::fromUtf8(ex.what()));
+                return false;
+            }
+        }
         setModified(false);
         return true;
     }
@@ -1041,13 +1037,18 @@ namespace StructuraSystems::Client {
         return InstanceElements;
     }
 
-    CommitDelta DocumentModel::commitDelta(const std::vector<std::shared_ptr<KerML::Entities::Element>> &base) const {
-        // The synthesized local document graph is deliberately not committed yet.
+    CommitDelta DocumentModel::commitDelta(const std::vector<std::shared_ptr<KerML::Entities::Element>> &base,
+                                           bool includeAutomaticStructure) const {
+        // Opening a legacy project is not a user edit. An explicit publication (or
+        // an initial upload) may include the initialization along with the real changes.
+        if (IsOnline && AutomaticStructurePending && !Modified && !includeAutomaticStructure)
+            return {};
         return computeCommitDelta(base, Elements);
     }
 
     void DocumentModel::applyCommit(std::shared_ptr<SysMLv2::REST::Commit> commit) {
         Commit = std::move(commit);
+        AutomaticStructurePending = false;
         if (IsOnline && !IsLocalFile)
             setModified(false);
         emit identityChanged();
@@ -1056,6 +1057,8 @@ namespace StructuraSystems::Client {
     void DocumentModel::applyUpload(std::shared_ptr<SysMLv2::REST::Project> project, std::shared_ptr<SysMLv2::REST::Commit> commit) {
         Project = std::move(project);
         Commit = std::move(commit);
+        if (Commit)
+            AutomaticStructurePending = false;
         IsOnline = true;
         emit identityChanged();
     }

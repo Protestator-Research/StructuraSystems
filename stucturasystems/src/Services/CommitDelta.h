@@ -39,9 +39,8 @@ namespace StructuraSystems::Client {
      * - An element of the document whose id is not in the base is a creation.
      * - An element that is in both is an update if its serialization differs. Both sides are serialized by
      *   Element::serializeToJson and compared as JSON values, so the order of the keys does not matter.
-     * - An element of the base that the document does not hold is a deletion, but only if it is a TextualRepresentation. The
-     *   document shows (and can remove) only these; all other elements of the commit are kept in the document untouched, so a
-     *   missing one can only be a defect of the client, which must not delete data of the server.
+     * - A missing TextualRepresentation is a deletion. Its direct OwningMembership is also deleted if the surviving document
+     *   root no longer references it. Other missing model elements are not deleted, to protect unrelated server data.
      * @param base The elements at the head of the branch on the server.
      * @param document The elements of the document.
      */

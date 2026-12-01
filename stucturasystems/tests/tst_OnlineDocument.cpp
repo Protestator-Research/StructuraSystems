@@ -1,9 +1,10 @@
 //
 // Tests of the online DocumentModel against the commits of the SysML v2 API: a project without commits is opened as an empty document,
-// and opening a document and committing it does not change the server.
+// and automatic document initialization alone does not produce a commit delta.
 //
 
 #include <memory>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include <kerml/root/elements/Relationship.h>
 #include <kerml/root/namespaces/Namespace.h>
 #include <nlohmann/json.hpp>
+#include <sysml/model/ElementFactory.h>
 #include <sysmlv2/rest/entities/Commit.h>
 #include <sysmlv2/rest/entities/Project.h>
 #include <sysmlv2/rest/serialization/SysMLv2Deserializer.h>
@@ -221,13 +223,15 @@ private slots:
         document.setBranch(QStringLiteral("b"), QStringLiteral("main"));
         QCOMPARE(document.branchName(), QStringLiteral("main"));
 
-        // Nothing to commit while it is empty ...
+        // The automatically created empty root alone is not a user change.
+        QVERIFY(document.documentRoot() != nullptr);
+        QCOMPARE(document.documentStructure().size(), std::size_t(1));
         QVERIFY(document.commitDelta({}).empty());
-        // ... and the first element is a creation against the empty base.
+        // The first user insertion publishes the root, membership and block.
         document.insertElement(0, QStringLiteral("SysMLv2"));
         QCOMPARE(document.rowCount(), 1);
         const auto delta = document.commitDelta({});
-        QCOMPARE(delta.Created, 1);
+        QCOMPARE(delta.Created, 3); // package, membership and block
         QCOMPARE(delta.Updated + delta.Deleted, 0);
     }
 
@@ -245,7 +249,7 @@ private slots:
      * 7. Remove all blocks, ensuring that the empty root package remains
      *
      * Verifies: correct block order, preservation of root package and
-     * membership identities, compatibility with the existing commit mechanism without uploading the local document structure to the server.
+     * membership identities, no commit delta on opening, and publication of structural changes after user edits.
      */
     void legacyDocumentStructureLifecycle() {
         using namespace KerML::Entities;
@@ -279,13 +283,20 @@ private slots:
 
         QCOMPARE(document.rowCount(), 3);
         QCOMPARE(document.documentStructure().size(), std::size_t(7));
-        QVERIFY(document.documentStructure().front()->getType() == "Package");
-        QCOMPARE(document.documentStructure().front()->ownedRelationship().size(), std::size_t(3));
+        QVERIFY(document.documentRoot()->getType() == "Package");
+        QCOMPARE(document.documentRoot()->ownedRelationship().size(), std::size_t(3));
         QCOMPARE(bodies(), (QStringList{"A", "B", "C"}));
         QVERIFY(!document.modified());
         QVERIFY(document.commitDelta(base).empty());
 
-        const auto rootId = document.documentStructure().front()->getId();
+        const auto root = document.documentRoot();
+        const auto rootId = root->getId();
+        const auto original = ordered();
+        const auto explicitlyPublished = document.commitDelta(base, true);
+        QCOMPARE(explicitlyPublished.Created, 4);
+        QCOMPARE(explicitlyPublished.Updated, 3);
+        QCOMPARE(explicitlyPublished.Deleted, 0);
+        QVERIFY(!document.modified());
         boost::uuids::uuid cMembershipId;
         {
             const auto initial = ordered();
@@ -296,31 +307,36 @@ private slots:
 
         document.moveRow(2, 0);
         QCOMPARE(bodies(), (QStringList{"C", "A", "B"}));
-        QVERIFY(document.documentStructure().front()->getId() == rootId);
+        QVERIFY(document.documentRoot()->getId() == rootId);
         {
             const auto moved = ordered();
             QCOMPARE(moved.size(), std::size_t(3));
             QVERIFY(moved[0]->owningRelationship() != nullptr);
             QVERIFY(moved[0]->owningRelationship()->getId() == cMembershipId);
         }
-        // Moving a row is local only until structural commits are implemented.
-        QVERIFY(document.commitDelta(base).empty());
+        QVERIFY(document.documentRoot() == root);
+        QVERIFY(ordered().front() == original[2]);
+        QVERIFY(document.modified());
+        const auto movedDelta = document.commitDelta(base);
+        QCOMPARE(movedDelta.Created, 4); // root and three memberships
+        QCOMPARE(movedDelta.Updated, 3); // original blocks acquire ownership
+        QCOMPARE(movedDelta.Deleted, 0);
 
         document.insertElement(1, QStringLiteral("Markdown"));
         document.setBody(1, QStringLiteral("D"));
         QCOMPARE(bodies(), (QStringList{"C", "D", "A", "B"}));
         QCOMPARE(document.documentStructure().size(), std::size_t(9));
-        QVERIFY(document.documentStructure().front()->getId() == rootId);
-        QCOMPARE(document.commitDelta(base).Created, 1);
+        QVERIFY(document.documentRoot()->getId() == rootId);
+        QCOMPARE(document.commitDelta(base).Created, 6);
 
         document.removeElement(2);
         QCOMPARE(bodies(), (QStringList{"C", "D", "B"}));
         QCOMPARE(document.documentStructure().size(), std::size_t(7));
-        QVERIFY(document.documentStructure().front()->getId() == rootId);
+        QVERIFY(document.documentRoot()->getId() == rootId);
         const auto delta = document.commitDelta(base);
-        QCOMPARE(delta.Created, 1);
-        QCOMPARE(delta.Deleted, 1);
-        QCOMPARE(delta.Updated, 0);
+        QCOMPARE(delta.Created, 5); // root, three memberships and D
+        QCOMPARE(delta.Deleted, 1); // A (legacy base has no memberships)
+        QCOMPARE(delta.Updated, 2); // surviving B and C
 
         document.setLanguage(0, QStringLiteral("Markdown"));
         {
@@ -339,7 +355,7 @@ private slots:
         while (document.rowCount() > 0)
             document.removeElement(0);
         QCOMPARE(document.documentStructure().size(), std::size_t(1));
-        QVERIFY(document.documentStructure().front()->ownedRelationship().empty());
+        QVERIFY(document.documentRoot()->ownedRelationship().empty());
     }
 
     /**
@@ -352,10 +368,10 @@ private slots:
      * 4. Move block B to the beginning of the document
      * 5. Verify that the root package UUID is preserved when loading the document
      *    and that the membership UUID of block B is preserved when moving it
-     * 6. Ensure that the original document structure remains unchanged
+     * 6. Ensure that the independently downloaded base remains unchanged
      *
-     * Verifies: an existing document structure is correctly interpreted and locally updated without modifying the original structure or
-     * generating structural changes for a server commit.
+     * Verifies: an existing document structure is correctly interpreted and updated in place, with structural deltas against
+     * an independent server base.
      */
     void structuredDocumentKeepsRootAndMemberships() {
         using namespace KerML::Entities;
@@ -363,13 +379,19 @@ private slots:
             std::make_shared<TextualRepresentation>("Markdown", "A"),
             std::make_shared<TextualRepresentation>("Markdown", "B")};
         auto elements = createDocumentStructure("Structured", blocks);
-        const auto rootId = elements.front()->getId();
+        std::vector<std::string> jsons;
+        for (const auto &element : elements)
+            jsons.push_back(element->serializeToJson());
+        const auto base = SysMLv2::Entities::createElementsFromJson(jsons);
+        const auto root = elements.front();
+        const auto rootId = root->getId();
         const auto membershipId = elements.front()->ownedRelationship().at(1)->getId();
         std::reverse(elements.begin(), elements.end());
         const auto commit = std::make_shared<SysMLv2::REST::Commit>(
             json({{"@id", newId()}, {"@type", "Commit"}}).dump());
-        DocumentModel document(project(), commit, elements);
-        QVERIFY(document.documentStructure().front()->getId() == rootId);
+        DocumentModel document(project(), commit, std::move(elements));
+        QVERIFY(document.commitDelta(base).empty());
+        QVERIFY(document.documentRoot()->getId() == rootId);
         QCOMPARE(document.data(document.index(0), DocumentModel::BodyRole).toString(), QStringLiteral("A"));
         document.moveRow(1, 0);
         const auto ordered = orderedDocumentBlocks(document.documentStructure());
@@ -377,12 +399,24 @@ private slots:
         QVERIFY(ordered[0]->getId() == blocks[1]->getId());
         QVERIFY(ordered[0]->owningRelationship() != nullptr);
         QVERIFY(ordered[0]->owningRelationship()->getId() == membershipId);
-        // The downloaded graph remains unchanged; only its private copy is reordered.
-        const auto original = orderedDocumentBlocks(elements);
+        QVERIFY(document.documentRoot() == root);
+        QCOMPARE(document.data(document.index(0), DocumentModel::BodyRole).toString(), QStringLiteral("B"));
+        // The independently downloaded base remains unchanged.
+        const auto original = orderedDocumentBlocks(base);
         QCOMPARE(original.size(), std::size_t(2));
         QVERIFY(original[0]->getId() == blocks[0]->getId());
-        QVERIFY(document.commitDelta(elements).empty());
-     }
+        const auto moved = document.commitDelta(base);
+        QCOMPARE(moved.Created, 0);
+        QCOMPARE(moved.Updated, 1); // only the root's relationship order
+        QCOMPARE(moved.Deleted, 0);
+        document.removeElement(0);
+        const auto removed = document.commitDelta(base);
+        QCOMPARE(removed.Created, 0);
+        QCOMPARE(removed.Updated, 1);
+        QCOMPARE(removed.Deleted, 2); // block and its membership
+        for (const auto &element : base)
+            disposeLinks(*element);
+    }
 
     void openedDocumentHasNothingToCommit() {
         const auto ids = std::vector<std::string>{newId(), newId()};
@@ -401,9 +435,12 @@ private slots:
         DocumentModel document(project(), std::make_shared<SysMLv2::REST::Commit>(json({{"@id", newId()}, {"@type", "Commit"}}).dump()), serverElements(ids, packageId));
         document.removeElement(0);
         const auto delta = document.commitDelta(base);
-        // The package is kept by the document; only the removed textual representation is deleted.
+        // The unrelated package is kept. A legacy base has no membership to delete.
+        QVERIFY(std::any_of(document.documentStructure().begin(), document.documentStructure().end(),
+            [&](const auto &element) { return element->getId() == base.back()->getId(); }));
         QCOMPARE(delta.Deleted, 1);
-        QCOMPARE(delta.Created + delta.Updated, 0);
+        QCOMPARE(delta.Created, 2); // root and surviving membership
+        QCOMPARE(delta.Updated, 1); // surviving block gains ownership
     }
 
     void editedRowIsAnUpdate() {
@@ -414,7 +451,63 @@ private slots:
         document.setBody(0, QStringLiteral("part x;"));
         const auto delta = document.commitDelta(base);
         QCOMPARE(delta.Updated, 1);
-        QCOMPARE(delta.Created + delta.Deleted, 0);
+        QCOMPARE(delta.Created, 2); // automatic root and membership are now publishable
+        QCOMPARE(delta.Deleted, 0);
+    }
+
+    void documentModelUsesOriginalBlockObjects() {
+        using namespace KerML::Entities;
+        auto a = std::make_shared<TextualRepresentation>("Markdown", "A");
+        auto b = std::make_shared<TextualRepresentation>("Markdown", "B");
+        DocumentModel document(project(), nullptr, std::vector<std::shared_ptr<Element>>{a, b});
+        QVERIFY(document.documentRoot() == a->owner());
+        QVERIFY(!document.modified());
+        QVERIFY(document.commitDelta({}).empty());
+        document.setBody(0, QStringLiteral("Edited A"));
+        QVERIFY(a->body() == "Edited A");
+        document.moveRow(0, 1);
+        QVERIFY(orderedDocumentBlocks(document.documentStructure()).back() == a);
+        QCOMPARE(document.data(document.index(1), DocumentModel::BodyRole).toString(), QStringLiteral("Edited A"));
+    }
+
+    void initializedStructureIsNotPublishedOnOpen() {
+        using namespace KerML::Entities;
+        const auto id = newId();
+        const auto makeElements = [&]() { return std::vector<std::shared_ptr<Element>>{elementOf(textual(id, "A"))}; };
+        const auto base = makeElements();
+        const auto commit = std::make_shared<SysMLv2::REST::Commit>(json({{"@id", newId()}, {"@type", "Commit"}}).dump());
+        DocumentModel document(project(), commit, makeElements());
+        QVERIFY(document.documentRoot());
+        QCOMPARE(document.documentStructure().size(), std::size_t(3));
+        QVERIFY(!document.modified());
+        QVERIFY(document.commitDelta(base).empty());
+        const auto explicitDelta = document.commitDelta(base, true);
+        QCOMPARE(explicitDelta.Created, 2);
+        QCOMPARE(explicitDelta.Updated, 1);
+        QCOMPARE(explicitDelta.Deleted, 0);
+        QVERIFY(!document.modified());
+        std::vector<std::string> jsons;
+        for (const auto &element : document.documentStructure())
+            jsons.push_back(element->serializeToJson());
+        const auto published = SysMLv2::Entities::createElementsFromJson(jsons);
+        const auto publishedCommit = std::make_shared<SysMLv2::REST::Commit>(
+            json({{"@id", newId()}, {"@type", "Commit"}}).dump());
+        document.applyCommit(publishedCommit);
+        QVERIFY(!document.modified());
+        QCOMPARE(document.commitId(), QString::fromStdString(boost::uuids::to_string(publishedCommit->getId())));
+        QVERIFY(document.commitDelta(published).empty());
+        for (const auto &element : published)
+            disposeLinks(*element);
+    }
+
+    void initialLocalUploadIncludesStructure() {
+        DocumentModel document(project(), nullptr);
+        QVERIFY(!document.isOnline());
+        QVERIFY(!document.modified());
+        QVERIFY(document.documentRoot());
+        QCOMPARE(document.commitDelta({}).Created, 1); // explicit upload of an empty document
+        document.insertElement(0, QStringLiteral("Markdown"));
+        QCOMPARE(document.commitDelta({}).Created, 3);
     }
 
     void nameIndexHasLibraryAndDocumentNames() {

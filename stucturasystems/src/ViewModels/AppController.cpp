@@ -623,6 +623,9 @@ namespace StructuraSystems::Client {
         document->attachRemote(RemoteCache);
         // The next document will probably be parsed too; its workspace is made ready meanwhile.
         prepareSpareWorkspace();
+        connect(document, &DocumentModel::structureOperationFailed, this, [this](const QString &message) {
+            emitNotify(3, tr("The document structure could not be changed."), message);
+        });
         connect(document, &DocumentModel::problemsChanged, this, [this, document]() {
             if (document == CurrentDocument)
                 refreshProblems();
@@ -1613,11 +1616,11 @@ namespace StructuraSystems::Client {
                     emitNotify(0, tr("Nothing to commit."));
                     return;
                 }
-                const auto request = buildCommitRequest(message.toStdString(), delta);
+                const auto requestJson = buildCommitRequest(message.toStdString(), delta)->serializeToJson();
                 const auto branchName = QString::fromStdString(state.Branch->getName());
                 runAsync<std::shared_ptr<SysMLv2::REST::Commit>>(tr("Committing %1").arg(guard->title()),
-                    [service, project, request, branchIdText]() {
-                        return service->postCommitToBranch(project->getId(), boost::uuids::string_generator()(branchIdText), request);
+                    [service, project, requestJson, branchIdText]() {
+                        return service->postSerializedCommitToBranch(project->getId(), boost::uuids::string_generator()(branchIdText), requestJson);
                     },
                     [this, guard, branchIdText, branchName](std::shared_ptr<SysMLv2::REST::Commit> commit) {
                         if (guard) {
@@ -1646,16 +1649,16 @@ namespace StructuraSystems::Client {
         // The project is new, so everything is created. A document without elements only creates the project: the server
         // rejects a commit without changes.
         const auto delta = document->commitDelta({});
-        const auto request = delta.empty() ? nullptr : buildCommitRequest("Upload from Local Project, by Structura Systems", delta);
+        const auto requestJson = delta.empty() ? std::string{} : buildCommitRequest("Upload from Local Project, by Structura Systems", delta)->serializeToJson();
         auto projectName = project->getName();
         if (projectName.empty())
             projectName = document->title().toStdString();
         QPointer<DocumentModel> guard(document);
         runAsync<UploadResult>(tr("Uploading %1").arg(document->title()),
-            [service, project, projectName, request]() {
+            [service, project, projectName, requestJson]() {
                 UploadResult result;
                 result.Project = service->postProject(projectName, project->getDescription(), "Main");
-                if (request != nullptr) {
+                if (!requestJson.empty()) {
                     // The commit goes to the default branch of the new project, by its id.
                     boost::uuids::uuid branchId{};
                     if (result.Project->getDefaultBranch() != nullptr) {
@@ -1666,7 +1669,7 @@ namespace StructuraSystems::Client {
                             throw std::runtime_error("The new project has no branch.");
                         branchId = branches.front()->getId();
                     }
-                    result.Commit = service->postCommitToBranch(result.Project->getId(), branchId, request);
+                    result.Commit = service->postSerializedCommitToBranch(result.Project->getId(), branchId, requestJson);
                 }
                 result.Projects = service->getAllProjects();
                 return result;
@@ -1893,9 +1896,10 @@ namespace StructuraSystems::Client {
             [this, guard](CommitContent content) {
                 if (!guard)
                     return;
+                if (!guard->replaceContent(content.Commit, std::move(content.Elements)))
+                    return;
                 guard->setBranch(content.BranchId, content.BranchName);
                 guard->setDetached(false);
-                guard->replaceContent(content.Commit, std::move(content.Elements));
                 loadHistory();
                 emitNotify(1, tr("Switched to branch %1.").arg(content.BranchName));
             });
@@ -1936,8 +1940,9 @@ namespace StructuraSystems::Client {
                     return;
                 const bool detached = content.BranchHeadCommitId.isEmpty()
                                       || uuidText(content.Commit->getId()) != content.BranchHeadCommitId;
+                if (!guard->replaceContent(content.Commit, std::move(content.Elements)))
+                    return;
                 guard->setDetached(detached);
-                guard->replaceContent(content.Commit, std::move(content.Elements));
                 if (detached)
                     emitNotify(0, tr("Showing commit %1 (read-only).").arg(commitId.left(8)));
                 else
@@ -2024,10 +2029,12 @@ namespace StructuraSystems::Client {
             [this, guard, switchToBranch](BranchCreation creation) {
                 if (guard && switchToBranch) {
                     // The unsaved changes stay, the new head is the loaded commit (like git checkout -b).
+                    if (creation.HasContent && !guard->replaceContent(creation.Content.Commit, std::move(creation.Content.Elements))) {
+                        loadHistory();
+                        return;
+                    }
                     guard->setBranch(creation.BranchId, creation.BranchName);
                     guard->setDetached(false);
-                    if (creation.HasContent)
-                        guard->replaceContent(creation.Content.Commit, std::move(creation.Content.Elements));
                 }
                 loadHistory();
                 if (guard && switchToBranch)

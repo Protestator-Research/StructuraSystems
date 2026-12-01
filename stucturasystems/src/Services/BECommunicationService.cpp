@@ -384,8 +384,13 @@ namespace StructuraSystems::Client {
 
     std::shared_ptr<SysMLv2::REST::Commit> CommunicationService::postCommitToBranch(
         boost::uuids::uuid projectId, boost::uuids::uuid branchId, std::shared_ptr<SysMLv2::REST::CommitRequest> commit) {
+        return postSerializedCommitToBranch(projectId, branchId, commit->serializeToJson());
+    }
+
+    std::shared_ptr<SysMLv2::REST::Commit> CommunicationService::postSerializedCommitToBranch(
+        boost::uuids::uuid projectId, boost::uuids::uuid branchId, const std::string &commitJson) {
         const auto endpoint = commitEndpoint(boost::lexical_cast<std::string>(projectId), boost::lexical_cast<std::string>(branchId));
-        const auto commitJSON = APIImplementation->postCustomRequest(endpoint,commit->serializeToJson(),BarrierString);
+        const auto commitJSON = APIImplementation->postCustomRequest(endpoint, commitJson, BarrierString);
         if (!nlohmann::json::accept(commitJSON))
             throw std::runtime_error("The server did not return a valid commit.");
 

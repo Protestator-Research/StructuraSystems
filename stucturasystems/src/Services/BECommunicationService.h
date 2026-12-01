@@ -224,6 +224,10 @@ namespace StructuraSystems::Client {
          */
         std::shared_ptr<SysMLv2::REST::Commit> postCommitToBranch(boost::uuids::uuid projectId, boost::uuids::uuid branchId, std::shared_ptr<SysMLv2::REST::CommitRequest> commit);
 
+        /** Posts a commit serialized before handing it to a worker thread. No document objects are accessed by the worker. */
+        std::shared_ptr<SysMLv2::REST::Commit> postSerializedCommitToBranch(boost::uuids::uuid projectId, boost::uuids::uuid branchId,
+                                                                          const std::string &commitJson);
+
         /**
          * Creates a new branch whose head is the given commit (POST projects/{projectId}/branches).
          * @param projectId UUID ("@id") of the project.

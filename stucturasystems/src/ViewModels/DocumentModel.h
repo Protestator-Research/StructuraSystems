@@ -137,6 +137,7 @@ namespace StructuraSystems::Client {
 
         /**
          * Creates a document of an online project, with the elements already downloaded.
+         * The graph is transferred to the document; do not use the same objects as the independent commit base.
          */
         DocumentModel(std::shared_ptr<SysMLv2::REST::Project> project, std::shared_ptr<SysMLv2::REST::Commit> commit,
                       std::vector<std::shared_ptr<KerML::Entities::Element>> elements, QObject *parent = nullptr);
@@ -177,8 +178,13 @@ namespace StructuraSystems::Client {
         [[nodiscard]] std::shared_ptr<SysMLv2::REST::Project> getProject() const;
         [[nodiscard]] std::shared_ptr<SysMLv2::REST::Commit> getCommit() const;
 
-        /** Local document graph, not included in commits yet. Do not retain its objects across edits. */
+        /** All document elements, including the root package and its memberships.
+         * The vector is not ordered by row; use the root's ordered relationships.
+         * References are valid only while this document owns the graph.
+         */
         [[nodiscard]] const std::vector<std::shared_ptr<KerML::Entities::Element>> &documentStructure() const;
+        /** The root of the document structure, also when the document contains no blocks. */
+        [[nodiscard]] std::shared_ptr<KerML::Entities::Element> documentRoot() const;
 
         /**
          * Writes the elements to <basePath>/<project name>. Resets the modified flag on success.
@@ -260,8 +266,11 @@ namespace StructuraSystems::Client {
          * First half of a commit (GUI thread): the changes between the state of the branch on the server and this document.
          * A commit only contains what is created, changed or deleted; see computeCommitDelta for the rules.
          * @param base The elements at the head of the branch on the server, empty for a branch without commits.
+         * @param includeAutomaticStructure Explicitly allow publishing an otherwise unmodified, automatically initialized structure.
+         *        Normally the initialization alone is not a change to commit. An initial local upload always includes the structure.
          */
-        [[nodiscard]] CommitDelta commitDelta(const std::vector<std::shared_ptr<KerML::Entities::Element>> &base) const;
+        [[nodiscard]] CommitDelta commitDelta(const std::vector<std::shared_ptr<KerML::Entities::Element>> &base,
+                                              bool includeAutomaticStructure = false) const;
 
         /** Second half of a commit (GUI thread): takes over the commit the backend returned. */
         void applyCommit(std::shared_ptr<SysMLv2::REST::Commit> commit);
@@ -302,6 +311,8 @@ namespace StructuraSystems::Client {
          * (not for a parse result or replaceContent, which emit problemsChanged). Read the new state with problems().
          */
         void problemRowsChanged();
+        /** A structural operation was refused; the rows and modified flag are unchanged. */
+        void structureOperationFailed(const QString &message);
 
     private:
         struct Row {
@@ -318,13 +329,10 @@ namespace StructuraSystems::Client {
         /** Gives the workspace the project and commit whose usages it may use. */
         void syncRemote();
         void updateHeader(Row &row) const;
-        void syncElementOrder();
-        /** Rebuilds the local document graph in row order, preserving surviving identities. */
-        void syncDocumentStructure();
-        /** Mirrors content edits into the local graph without rebuilding it. */
-        void syncDocumentStructureBlock(int row);
-        /** Disposes the private graph, including its shared-pointer reference cycles. */
-        void clearDocumentStructure();
+        /** Initializes the root in Elements without marking the document modified. */
+        void initializeDocumentStructure();
+        /** Releases the document-owned graph, not the parser workspace or the server base. */
+        void releaseDocumentElements();
         void rebuildTableOfContents();
         void setModified(bool modified);
         void markEdited(int row, const QList<int> &roles);
@@ -350,8 +358,9 @@ namespace StructuraSystems::Client {
         std::shared_ptr<SysMLv2::REST::Project> Project;
         std::shared_ptr<SysMLv2::REST::Commit> Commit;
         std::vector<std::shared_ptr<KerML::Entities::Element>> Elements;
-        // Client-only graph until structural changes are supported by the commit path.
-        std::vector<std::shared_ptr<KerML::Entities::Element>> LocalDocumentStructure;
+        // Alias to an element of Elements, not a separate graph.
+        std::shared_ptr<KerML::Entities::Element> DocumentRoot;
+        bool AutomaticStructurePending = false;
         std::vector<Row> Rows;
         std::shared_ptr<DocumentWorkspace> Workspace;
         std::shared_ptr<LibraryWorkspace> Libraries;
