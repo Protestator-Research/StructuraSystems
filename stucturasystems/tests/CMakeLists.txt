@@ -247,9 +247,7 @@ set_tests_properties(DocumentOutlineTests PROPERTIES TIMEOUT 120)
 qt_add_executable(CodeEditAssistTests
         tst_CodeEditAssist.cpp
         ${SRC}/ViewModels/CodeEditAssist.cpp
-        ${SRC}/ViewModels/CodeEditAssist.h
-        ${SRC}/Services/DocumentStructure.cpp
-        ${SRC}/Services/DocumentStructure.h)
+        ${SRC}/ViewModels/CodeEditAssist.h)        
 
 # Only the headers of QtQml are needed for the QML registration macros, see OnlineDocumentTests.
 target_include_directories(CodeEditAssistTests PRIVATE $<TARGET_PROPERTY:Qt6::Qml,INTERFACE_INCLUDE_DIRECTORIES>)
