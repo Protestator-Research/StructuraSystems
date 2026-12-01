@@ -28,6 +28,8 @@ namespace StructuraSystems::Client {
         Q_PROPERTY(QString password READ password WRITE setPassword NOTIFY passwordChanged)
         /** If false the password is not stored in the keychain and only kept in memory. */
         Q_PROPERTY(bool rememberPassword READ rememberPassword WRITE setRememberPassword NOTIFY rememberPasswordChanged)
+        /** If true the application connects to the backend automatically when the Online destination is opened. */
+        Q_PROPERTY(bool autoConnect READ autoConnect WRITE setAutoConnect NOTIFY autoConnectChanged)
         /** true while the password is read from the keychain; saving and connecting must wait for it. */
         Q_PROPERTY(bool passwordLoading READ passwordLoading NOTIFY passwordLoadingChanged)
         /** false if the OS keychain could not be used; updated after saving. */
@@ -56,9 +58,14 @@ namespace StructuraSystems::Client {
         [[nodiscard]] bool rememberPassword() const;
         void setRememberPassword(bool rememberPassword);
 
+        [[nodiscard]] bool autoConnect() const;
+        void setAutoConnect(bool autoConnect);
+
         [[nodiscard]] bool keychainAvailable() const;
 
         [[nodiscard]] bool passwordLoading() const;
+        /** true once password() does not access the keychain any more. */
+        [[nodiscard]] bool passwordLoaded() const;
 
         [[nodiscard]] int themeMode() const;
         void setThemeMode(int themeMode);
@@ -75,6 +82,7 @@ namespace StructuraSystems::Client {
         void usernameChanged();
         void passwordChanged();
         void rememberPasswordChanged();
+        void autoConnectChanged();
         void keychainAvailableChanged();
         void passwordLoadingChanged();
         void themeModeChanged();

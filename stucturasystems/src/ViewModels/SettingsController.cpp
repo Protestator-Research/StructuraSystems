@@ -93,8 +93,23 @@ namespace StructuraSystems::Client {
         emit rememberPasswordChanged();
     }
 
+    bool SettingsController::autoConnect() const {
+        return const_cast<SettingsModel &>(Settings).autoConnect();
+    }
+
+    void SettingsController::setAutoConnect(bool autoConnect) {
+        if (autoConnect == this->autoConnect())
+            return;
+        Settings.setAutoConnect(autoConnect);
+        emit autoConnectChanged();
+    }
+
     bool SettingsController::passwordLoading() const {
         return Settings.passwordLoading();
+    }
+
+    bool SettingsController::passwordLoaded() const {
+        return Settings.passwordLoaded();
     }
 
     bool SettingsController::keychainAvailable() const {

@@ -77,6 +77,14 @@ namespace StructuraSystems::Client {
         RememberPassword = rememberPassword;
     }
 
+    bool SettingsModel::autoConnect() {
+        return AutoConnect;
+    }
+
+    void SettingsModel::setAutoConnect(bool autoConnect) {
+        AutoConnect = autoConnect;
+    }
+
     bool SettingsModel::keychainAvailable() {
         return Credentials.isAvailable();
     }
@@ -195,6 +203,7 @@ namespace StructuraSystems::Client {
         ServerPath = Settings.value(SERVER_PATH_MAP_ENTRY).toString().toStdString();
         Username = Settings.value(USERNAME_MAP_ENTRY).toString().toStdString();
         RememberPassword = Settings.value(REMEMBER_PASSWORD_MAP_ENTRY, true).toBool();
+        AutoConnect = Settings.value(AUTO_CONNECT_MAP_ENTRY, true).toBool();
         Settings.endGroup();
         LoadedUsername = Username;
         LoadedServerPath = ServerPath;
@@ -263,6 +272,7 @@ namespace StructuraSystems::Client {
         Settings.setValue(SERVER_PATH_MAP_ENTRY, QString::fromStdString(ServerPath));
         Settings.setValue(USERNAME_MAP_ENTRY, QString::fromStdString(Username));
         Settings.setValue(REMEMBER_PASSWORD_MAP_ENTRY, RememberPassword);
+        Settings.setValue(AUTO_CONNECT_MAP_ENTRY, AutoConnect);
         Settings.endGroup();
 
         syncKeychain();

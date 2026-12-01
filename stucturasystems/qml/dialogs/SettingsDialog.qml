@@ -36,6 +36,7 @@ AppDialog {
         passwordEdited = false
         password.text = settings.password
         rememberPassword.checked = settings.rememberPassword
+        autoConnect.checked = settings.autoConnect
         theme.currentIndex = settings.themeMode
         libraries.refresh()
     }
@@ -147,6 +148,10 @@ AppDialog {
                 font: Theme.typeBodySmall
                 color: Theme.textOnSurfaceVariant
             }
+            CheckBox {
+                id: autoConnect
+                text: qsTr("Connect automatically when Online is opened")
+            }
 
             SectionHeader { text: qsTr("Libraries"); iconSource: Theme.iconProject }
             LibrarySettings {
@@ -182,7 +187,10 @@ AppDialog {
         settings.username = username.text.trim()
         settings.password = password.text
         settings.rememberPassword = rememberPassword.checked
+        settings.autoConnect = autoConnect.checked
         settings.themeMode = theme.currentIndex
         settings.save()
+        // The connection data may have been corrected: a failed automatic connect may be tried again.
+        AppController.resetAutoConnectFailure()
     }
 }

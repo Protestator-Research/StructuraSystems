@@ -46,6 +46,10 @@ namespace StructuraSystems::Client {
         bool rememberPassword();
         void setRememberPassword(bool rememberPassword);
 
+        /** If true the application connects to the backend automatically when the Online destination is opened. */
+        bool autoConnect();
+        void setAutoConnect(bool autoConnect);
+
         /** false if the OS keychain could not be used by the last access. */
         bool keychainAvailable();
 
@@ -71,6 +75,7 @@ namespace StructuraSystems::Client {
         std::string Username;
         std::string Password;
         bool RememberPassword = true;
+        bool AutoConnect = true;
 
         CredentialStore Credentials;
         /** Username, server path and remember flag the keychain currently reflects (last load / successful save). */
@@ -96,6 +101,7 @@ namespace StructuraSystems::Client {
         /** Legacy plaintext entry, only read for the migration to the keychain. */
         const std::string PASSWORD_MAP_ENTRY = "PASSWORD";
         const std::string REMEMBER_PASSWORD_MAP_ENTRY = "REMEMBER_PASSWORD";
+        const std::string AUTO_CONNECT_MAP_ENTRY = "AUTO_CONNECT";
 
 
     };

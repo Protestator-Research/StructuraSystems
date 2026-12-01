@@ -311,6 +311,13 @@ ApplicationWindow {
         if (windowState.maximized || fillsScreen)
             visibility = Window.Maximized
         _restored = true
+        Qt.callLater(root._autoConnect)
+    }
+
+    // Connects to the backend when the Online destination is active (the checks are made by AppController).
+    function _autoConnect() {
+        if (_restored && destination === 1)
+            AppController.autoConnectToBackend()
     }
 
     // Only the geometry of the normal (not maximized) window is remembered.
@@ -355,7 +362,11 @@ ApplicationWindow {
     onDocChanged: _syncPanes()
     onPanelOpenChanged: if (_restored) windowState.panelOpen = panelOpen
     onHistoryOpenChanged: if (_restored) windowState.historyOpen = historyOpen
-    onDestinationChanged: if (_restored) windowState.destination = destination
+    onDestinationChanged: {
+        if (_restored)
+            windowState.destination = destination
+        _autoConnect()
+    }
 
     onClosing: close => {
         if (!forceClose && AppController.hasUnsavedChanges()) {
@@ -475,6 +486,10 @@ ApplicationWindow {
 
         function onNotify(level, message, details) {
             snackbar.show(level, message, details)
+        }
+
+        function onAutoConnectRetryRequested() {
+            root._autoConnect()
         }
     }
 

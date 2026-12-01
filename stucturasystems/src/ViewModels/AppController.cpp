@@ -415,6 +415,11 @@ namespace StructuraSystems::Client {
             return;
         Busy = busy;
         emit busyChanged();
+        if (!Busy && AutoConnectPending) {
+            AutoConnectPending = false;
+            // Deferred: the operation that ended is still finishing; the UI decides whether Online is still active.
+            QTimer::singleShot(0, this, [this]() { emit autoConnectRetryRequested(); });
+        }
     }
 
     void AppController::setConnected(bool connected) {
@@ -507,6 +512,10 @@ namespace StructuraSystems::Client {
         const auto directory = Settings->workingDirectory();
         if (!directory.isEmpty() && QDir(directory).exists())
             loadFolder(directory);
+    }
+
+    void AppController::resetAutoConnectFailure() {
+        AutoConnectFailed = false;
     }
 
     void AppController::onSettingsSaved() {
@@ -1429,6 +1438,39 @@ namespace StructuraSystems::Client {
     }
 
     void AppController::connectToBackend() {
+        startConnect(false);
+    }
+
+    void AppController::autoConnectToBackend() {
+        // Silent: whatever is missing, the Online pane shows "Not connected" with its Connect button.
+        if (!Settings->autoConnect() || Connected || AutoConnectFailed)
+            return;
+        if (Settings->serverPath().isEmpty() || Settings->username().isEmpty())
+            return;
+        if (Busy) {
+            AutoConnectPending = true;
+            return;
+        }
+        // The first access reads the keychain and spins an event loop, so the state can change meanwhile.
+        const bool wasLoaded = Settings->passwordLoaded();
+        const auto password = Settings->password();
+        if (Settings->passwordLoading() || password.isEmpty())
+            return;
+        if (!wasLoaded) {
+            // The user may have left Online while the keychain was read (unlock prompt): the UI decides again.
+            QTimer::singleShot(0, this, [this]() { emit autoConnectRetryRequested(); });
+            return;
+        }
+        if (Connected || AutoConnectFailed)
+            return;
+        if (Busy) {
+            AutoConnectPending = true;
+            return;
+        }
+        startConnect(true);
+    }
+
+    void AppController::startConnect(bool automatic) {
         if (Connected) {
             emitNotify(2, tr("Online connection already established. Disconnect first to reconnect."));
             return;
@@ -1456,7 +1498,8 @@ namespace StructuraSystems::Client {
                 result.Projects = result.Service->getAllProjects();
                 return result;
             },
-            [this, serverPath](ConnectResult result) {
+            [this, serverPath, automatic](ConnectResult result) {
+                AutoConnectFailed = false;
                 BackendConnection = std::move(result.Service);
                 // The libraries of the project usages are cached per server: the one this connection goes to.
                 CacheFollowsSettings = false;
@@ -1468,7 +1511,8 @@ namespace StructuraSystems::Client {
                 // Documents that stayed open while offline get their history back.
                 loadHistory();
                 setStatusText(tr("Connected to %1").arg(Settings->serverPath()));
-                emitNotify(1, tr("Connected to the backend."));
+                if (!automatic)
+                    emitNotify(1, tr("Connected to the backend."));
 
                 // Busy is already reset when this runs (see runAsync), so the project can be opened right away.
                 const auto pendingId = std::exchange(PendingRecentProjectId, QString());
@@ -1477,6 +1521,8 @@ namespace StructuraSystems::Client {
                     openRecentOnlineProject(pendingId, pendingServer);
             },
             [this]() {
+                // Also after a manual attempt: an automatic one that waited for it would fail the same way right afterwards.
+                AutoConnectFailed = true;
                 PendingRecentProjectId.clear();
                 PendingRecentServer.clear();
             });

@@ -181,6 +181,14 @@ namespace StructuraSystems::Client {
         [[nodiscard]] Q_INVOKABLE bool isOnlineProjectOpen(int row) const;
 
         Q_INVOKABLE void connectToBackend();
+        /**
+         * Connects to the backend without any notification if the settings allow it (see SettingsController::autoConnect()),
+         * the server, the user name and the password are known and no earlier automatic attempt failed.
+         * If another operation is running the attempt is repeated afterwards (autoConnectRetryRequested()).
+         */
+        Q_INVOKABLE void autoConnectToBackend();
+        /** Allows automatic connection attempts again after a failed one; called when the settings dialog is accepted. */
+        Q_INVOKABLE void resetAutoConnectFailure();
         Q_INVOKABLE void disconnectFromBackend();
         Q_INVOKABLE void refreshOnlineProjects();
         /** Reloads the digital twins of the online projects in the background, without blocking other operations. */
@@ -286,6 +294,8 @@ namespace StructuraSystems::Client {
     signals:
         void connectedChanged();
         void busyChanged();
+        /** An automatic connection attempt was postponed because of Busy; the UI should call autoConnectToBackend() again if still appropriate. */
+        void autoConnectRetryRequested();
         void twinsLoadingChanged();
         void historyLoadingChanged();
         void remoteUsagesLoadingChanged();
@@ -309,6 +319,8 @@ namespace StructuraSystems::Client {
         bool runAsync(const QString &description, Work work, Done done, Failed failed);
 
         void setBusy(bool busy);
+        /** Starts the connection; @p automatic suppresses the success notification. A failure blocks further automatic attempts. */
+        void startConnect(bool automatic);
         void setConnected(bool connected);
         void setTwinsLoading(bool loading);
         void setHistoryLoading(bool loading);
@@ -425,6 +437,10 @@ namespace StructuraSystems::Client {
         QPointer<DocumentModel> CurrentDocument;
         bool Connected = false;
         bool Busy = false;
+        /** An automatic connection attempt was refused because of Busy and is repeated when Busy ends. */
+        bool AutoConnectPending = false;
+        /** The last connection attempt failed; no automatic attempt until the settings dialog is accepted or a connect succeeds. */
+        bool AutoConnectFailed = false;
         bool TwinsLoading = false;
         /** Incremented for every twin load; results of an outdated load are dropped. */
         quint64 TwinLoadGeneration = 0;
