@@ -40,7 +40,7 @@ AppDialog {
     /** Unsaved changes of the editor are replaced when the new branch starts at another commit than the loaded one. */
     readonly property bool discardsChanges: switchBox.checked && doc !== null && doc.modified
                                             && startCommitId !== doc.commitId
-    readonly property bool canCreate: nameValid && !AppController.busy && AppController.connected
+    readonly property bool canCreate: nameValid && !AppController.busy && AppController.currentDocumentReachable
 
     /** @param commitId commit to start from, leave empty to start from the loaded commit */
     function openFor(commitId) {

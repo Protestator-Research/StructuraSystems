@@ -259,7 +259,7 @@ ColumnLayout {
     TextButton {
         visible: page.online
         text: qsTr("Add usage…")
-        enabled: AppController.connected && !AppController.busy
+        enabled: AppController.currentDocumentReachable && !AppController.busy
         onClicked: page.addUsageRequested()
     }
 }

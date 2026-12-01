@@ -215,6 +215,10 @@ namespace StructuraSystems::Client {
         /** Second half of a commit (GUI thread): takes over the commit the backend returned. */
         void applyCommit(std::shared_ptr<SysMLv2::REST::Commit> commit);
 
+        /** Key of the server (see serverKey()) an online document comes from, empty for local documents. */
+        [[nodiscard]] QString serverKey() const;
+        void setServerKey(const QString &serverKey);
+
         /** Sets the branch of an online document. Has no effect on local documents. */
         void setBranch(const QString &branchId, const QString &branchName);
 
@@ -282,6 +286,7 @@ namespace StructuraSystems::Client {
         bool IsOnline = false;
         bool IsLocalFile = false;
         bool ReadOnly = false;
+        QString ServerKey;
         QString BranchId;
         QString BranchName;
         bool Detached = false;

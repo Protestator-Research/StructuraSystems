@@ -348,6 +348,14 @@ namespace StructuraSystems::Client {
         return Detached;
     }
 
+    QString DocumentModel::serverKey() const {
+        return ServerKey;
+    }
+
+    void DocumentModel::setServerKey(const QString &serverKey) {
+        ServerKey = serverKey;
+    }
+
     void DocumentModel::setBranch(const QString &branchId, const QString &branchName) {
         if (!IsOnline || (BranchId == branchId && BranchName == branchName))
             return;

@@ -74,6 +74,8 @@ namespace StructuraSystems::Client {
         Q_MOC_INCLUDE("SettingsController.h")
         Q_MOC_INCLUDE("../Models/ItemModels/ProjectItemModel.h")
         Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
+        /** The current document is an online document of the server the live connection goes to, so server actions work for it. */
+        Q_PROPERTY(bool currentDocumentReachable READ currentDocumentReachable NOTIFY currentDocumentReachableChanged)
         Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
         Q_PROPERTY(QString statusText READ statusText NOTIFY statusTextChanged)
         /** The warm-up of the standard library (loading, progress 0..1 and text), shown in the status bar. */
@@ -125,6 +127,7 @@ namespace StructuraSystems::Client {
         ~AppController() override;
 
         [[nodiscard]] bool connected() const;
+        [[nodiscard]] bool currentDocumentReachable() const;
         [[nodiscard]] bool busy() const;
         [[nodiscard]] QString statusText() const;
         [[nodiscard]] LibraryWarmUpStatus *libraryWarmUp() const { return WarmUpStatus; }
@@ -190,6 +193,13 @@ namespace StructuraSystems::Client {
         /** Allows automatic connection attempts again after a failed one; called when the settings dialog is accepted. */
         Q_INVOKABLE void resetAutoConnectFailure();
         Q_INVOKABLE void disconnectFromBackend();
+        /**
+         * Makes another saved remote the active one. A live connection is closed and the new remote is connected right away;
+         * if there was none, it is only connected if the settings allow an automatic connection. Refused while an operation runs.
+         */
+        Q_INVOKABLE void selectRemote(const QString &id);
+        /** Removes a saved remote. Refused for the remote of the live connection. @return true if it was removed. */
+        Q_INVOKABLE bool removeRemote(const QString &id);
         Q_INVOKABLE void refreshOnlineProjects();
         /** Reloads the digital twins of the online projects in the background, without blocking other operations. */
         Q_INVOKABLE void refreshDigitalTwins();
@@ -293,6 +303,7 @@ namespace StructuraSystems::Client {
 
     signals:
         void connectedChanged();
+        void currentDocumentReachableChanged();
         void busyChanged();
         /** An automatic connection attempt was postponed because of Busy; the UI should call autoConnectToBackend() again if still appropriate. */
         void autoConnectRetryRequested();
@@ -380,6 +391,15 @@ namespace StructuraSystems::Client {
         void openWorkingDirectoryIfPresent();
         void onSettingsSaved();
         bool requireConnection();
+        /**
+         * requireConnection() and, for an online document, the check that it comes from the server of the live connection;
+         * both refusals notify the user.
+         */
+        bool requireConnectionFor(DocumentModel *document);
+        /** The document is online and comes from the server of the live connection (no notification). */
+        [[nodiscard]] bool documentReachable(const DocumentModel *document) const;
+        void updateReachability();
+        void onRemotesChanged();
 
         SettingsController *Settings;
         std::shared_ptr<CommunicationService> BackendConnection;
@@ -407,6 +427,7 @@ namespace StructuraSystems::Client {
         QString ConnectedServer;
         /** True until the first connection: then the cache follows the address in the settings, afterwards the address that was connected. */
         bool CacheFollowsSettings = true;
+        bool LastReachable = false;
         bool RemoteBusy = false;               ///< A download or a refresh of the usages uses the connection of RemoteConnectionHolder
         bool RemoteUsagesLoading = false;
         quint64 RemoteUsageGeneration = 0;

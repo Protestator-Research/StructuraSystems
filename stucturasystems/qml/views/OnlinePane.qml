@@ -52,15 +52,26 @@ Pane {
             }
         }
 
-        // Status chip and connect button. A Flow, so that the button moves below the chip in a narrow panel
-        // instead of squeezing the chip.
+        // Remote chip, status chip and connect button. A Flow, so that the button moves below the chips in a narrow panel
+        // instead of squeezing them.
         Flow {
             Layout.fillWidth: true
             Layout.margins: Theme.spacingM
             Layout.topMargin: Theme.spacingS
             spacing: Theme.spacingS
 
-            // As high as the button, so that the chip is centred on the same line.
+            // As high as the button, so that the chips are centred on the same line.
+            Item {
+                implicitWidth: remoteChip.implicitWidth
+                implicitHeight: connectButton.implicitHeight
+
+                RemoteChip {
+                    id: remoteChip
+
+                    anchors.verticalCenter: parent.verticalCenter
+                    onManageRequested: pane.settingsRequested()
+                }
+            }
             Item {
                 implicitWidth: statusChip.implicitWidth
                 implicitHeight: connectButton.implicitHeight
@@ -80,7 +91,7 @@ Pane {
 
                 filled: !AppController.connected
                 text: AppController.connected ? qsTr("Disconnect") : qsTr("Connect")
-                enabled: !AppController.busy
+                enabled: !AppController.busy && (AppController.connected || AppController.settings.remotes.count > 0)
                 onClicked: AppController.connected ? AppController.disconnectFromBackend()
                                                    : AppController.connectToBackend()
             }
@@ -129,12 +140,14 @@ Pane {
                 anchors.fill: parent
                 visible: !AppController.connected
                 iconSource: Theme.iconCloud
-                title: qsTr("Not connected")
-                text: qsTr("Connect to your SysML v2 server to browse and edit online projects. "
-                           + "The server address and your credentials are set in the settings.")
+                title: AppController.settings.remotes.count === 0 ? qsTr("No remote") : qsTr("Not connected")
+                text: AppController.settings.remotes.count === 0
+                      ? qsTr("To browse and edit online projects, add a remote (a SysML v2 server) in the settings.")
+                      : qsTr("Connect to %1 to browse and edit online projects. Choose another remote with the chip above; "
+                             + "the servers and credentials are set in the settings.").arg(AppController.settings.activeRemoteName)
 
                 TextButton {
-                    text: qsTr("Open settings")
+                    text: AppController.settings.remotes.count === 0 ? qsTr("Add a remote") : qsTr("Open settings")
                     icon.source: Theme.iconSettings
                     onClicked: pane.settingsRequested()
                 }

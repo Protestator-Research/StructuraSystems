@@ -312,3 +312,22 @@ target_link_libraries(RecentProjectsTests PRIVATE
         Qt6::Test)
 
 add_test(NAME RecentProjectsTests COMMAND RecentProjectsTests)
+
+# The saved remotes: migration of the former single connection, persistence, the keychain handling (in-memory store).
+qt_add_executable(RemoteSettingsTests
+        tst_RemoteSettings.cpp
+        ${SRC}/Models/RemoteSettings.cpp
+        ${SRC}/Models/RemoteSettings.h
+        ${SRC}/Models/ServerKey.h
+        ${SRC}/Models/SettingsModel.cpp
+        ${SRC}/Models/SettingsModel.h
+        # Only the account key is used from it; the tests replace the keychain access with an in-memory store.
+        ${SRC}/Services/CredentialStore.cpp
+        ${SRC}/Services/CredentialStore.h)
+
+target_link_libraries(RemoteSettingsTests PRIVATE
+        Qt6::Core
+        Qt6::Test
+        Qt6Keychain::Qt6Keychain)
+
+add_test(NAME RemoteSettingsTests COMMAND RemoteSettingsTests)

@@ -4,7 +4,7 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import StructuraSystems
 
-// Application settings: working directory, server connection, libraries and appearance.
+// Application settings: working directory, remotes (server connections), libraries and appearance.
 AppDialog {
     id: dialog
 
@@ -13,16 +13,10 @@ AppDialog {
     /** Forwarded from the libraries page; the dialogs for them are in Main.qml. */
     signal addUsageRequested()
     signal removeUsageRequested(string usageId, string usedProjectName)
-    // The password is loaded lazily from the keychain; do not replace what the user typed meanwhile.
-    property bool passwordEdited: false
-
-    Connections {
-        target: dialog.settings
-        function onPasswordChanged() {
-            if (!dialog.passwordEdited)
-                password.text = dialog.settings.password
-        }
-    }
+    /** Forwarded from the remotes list; the dialogs for them are in Main.qml. Remotes are stored at once, not with Save. */
+    signal addRemoteRequested()
+    signal editRemoteRequested(string remoteId)
+    signal removeRemoteRequested(string remoteId, string name)
 
     title: qsTr("Settings")
     width: 520
@@ -31,11 +25,6 @@ AppDialog {
 
     onAboutToShow: {
         directory.text = settings.workingDirectory
-        server.text = settings.serverPath
-        username.text = settings.username
-        passwordEdited = false
-        password.text = settings.password
-        rememberPassword.checked = settings.rememberPassword
         autoConnect.checked = settings.autoConnect
         theme.currentIndex = settings.themeMode
         libraries.refresh()
@@ -103,50 +92,20 @@ AppDialog {
             }
 
             SectionHeader { text: qsTr("Connection"); iconSource: Theme.iconConnection }
-            TextField {
-                id: server
-                Layout.fillWidth: true
-                placeholderText: qsTr("Server address")
-                selectByMouse: true
-                selectionColor: Theme.primary
-                selectedTextColor: Theme.textOnPrimary
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Theme.spacingM
-                TextField {
-                    id: username
-                    Layout.fillWidth: true
-                    placeholderText: qsTr("Username")
-                    selectByMouse: true
-                    selectionColor: Theme.primary
-                    selectedTextColor: Theme.textOnPrimary
-                }
-                TextField {
-                    id: password
-                    Layout.fillWidth: true
-                    placeholderText: qsTr("Password")
-                    echoMode: TextInput.Password
-                    onTextEdited: dialog.passwordEdited = true
-                    selectByMouse: true
-                    selectionColor: Theme.primary
-                    selectedTextColor: Theme.textOnPrimary
-                }
-            }
-            CheckBox {
-                id: rememberPassword
-                text: qsTr("Remember password")
-                enabled: dialog.settings.keychainAvailable
-            }
             Label {
                 Layout.fillWidth: true
-                visible: !dialog.settings.keychainAvailable
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
                 lineHeightMode: Text.FixedHeight
                 lineHeight: Theme.lineHeightBodySmall
-                text: qsTr("The system keychain is not available. The password cannot be stored securely and is only kept until the application is closed.")
                 font: Theme.typeBodySmall
                 color: Theme.textOnSurfaceVariant
+                text: qsTr("The remotes are the servers you can connect to. Changes to them are stored at once; the active one is chosen in the Online panel.")
+            }
+            RemoteSettingsList {
+                Layout.fillWidth: true
+                onAddRequested: dialog.addRemoteRequested()
+                onEditRequested: remoteId => dialog.editRemoteRequested(remoteId)
+                onRemoveRequested: (remoteId, name) => dialog.removeRemoteRequested(remoteId, name)
             }
             CheckBox {
                 id: autoConnect
@@ -183,14 +142,10 @@ AppDialog {
 
     onAccepted: {
         settings.workingDirectory = directory.text.trim()
-        settings.serverPath = server.text.trim()
-        settings.username = username.text.trim()
-        settings.password = password.text
-        settings.rememberPassword = rememberPassword.checked
         settings.autoConnect = autoConnect.checked
         settings.themeMode = theme.currentIndex
         settings.save()
-        // The connection data may have been corrected: a failed automatic connect may be tried again.
+        // The connection settings may have been changed: a failed automatic connect may be tried again.
         AppController.resetAutoConnectFailure()
     }
 }

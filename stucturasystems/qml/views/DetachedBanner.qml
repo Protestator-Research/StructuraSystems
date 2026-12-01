@@ -78,7 +78,7 @@ Pane {
         }
         TonalButton {
             text: banner.narrow ? qsTr("New branch") : qsTr("New branch from here")
-            enabled: !banner.busy && AppController.connected
+            enabled: !banner.busy && AppController.currentDocumentReachable
             icon.source: Theme.iconBranch
             icon.width: Theme.iconSizeSmall
             icon.height: Theme.iconSizeSmall

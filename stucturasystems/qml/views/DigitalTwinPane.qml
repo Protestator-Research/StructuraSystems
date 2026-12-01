@@ -11,7 +11,7 @@ import StructuraSystems
 Pane {
     id: pane
 
-    readonly property bool available: AppController.connected && AppController.currentDocument !== null
+    readonly property bool available: AppController.currentDocumentReachable
                                       && AppController.currentDocument.isOnline
     readonly property int projectCount: AppController.digitalTwinProjects.count
 

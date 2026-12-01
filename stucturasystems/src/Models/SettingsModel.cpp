@@ -4,12 +4,37 @@
 
 #include "SettingsModel.h"
 
-#include <QDebug>
 #include <QStandardPaths>
 #include <QString>
+#include <QStringList>
+#include <QUrl>
+#include <QUuid>
+#include <algorithm>
+
+#include "ServerKey.h"
 
 namespace StructuraSystems::Client {
-    SettingsModel::SettingsModel() {
+    namespace {
+        std::string trimmed(const std::string &text) {
+            return QString::fromStdString(text).trimmed().toStdString();
+        }
+
+        /** The name a remote gets if none is given: the host of its address. */
+        std::string defaultName(const std::string &serverPath) {
+            const auto address = QString::fromStdString(serverPath).trimmed();
+            auto host = QUrl(address).host();
+            if (host.isEmpty())
+                host = QUrl(QStringLiteral("//") + address).host(); // An address without a scheme.
+            const auto name = host.isEmpty() ? address : host;
+            // A remote without an address (only a user name was stored) still needs a name to be shown.
+            return (name.isEmpty() ? QStringLiteral("Remote") : name).toStdString();
+        }
+    }
+
+    SettingsModel::SettingsModel(const QString &settingsFile, CredentialStore *credentials)
+        : Credentials(credentials ? *credentials : OwnCredentials),
+          Settings(settingsFile.isEmpty() ? std::make_unique<QSettings>()
+                                          : std::make_unique<QSettings>(settingsFile, QSettings::IniFormat)) {
         readFromMemory();
     }
 
@@ -25,56 +50,52 @@ namespace StructuraSystems::Client {
         WorkingDirectory = workingDirectory;
     }
 
-    std::string SettingsModel::serverPath() {
-        return ServerPath;
+    const std::vector<std::unique_ptr<RemoteSettings>> &SettingsModel::remotes() const {
+        return Remotes;
     }
 
-    void SettingsModel::setServerPath(std::string serverPath) {
-        ServerPath = serverPath;
+    RemoteSettings *SettingsModel::findRemote(const std::string &id) const {
+        for (const auto &remote : Remotes)
+            if (remote->id() == id)
+                return remote.get();
+        return nullptr;
+    }
+
+    RemoteSettings *SettingsModel::activeRemote() const {
+        return findRemote(ActiveRemoteId);
+    }
+
+    std::string SettingsModel::activeRemoteId() const {
+        return ActiveRemoteId;
+    }
+
+    std::string SettingsModel::serverPath() {
+        const auto *remote = activeRemote();
+        return remote ? remote->serverPath() : std::string();
     }
 
     std::string SettingsModel::username() {
-        return Username;
-    }
-
-    void SettingsModel::setUsername(std::string username) {
-        Username = username;
+        const auto *remote = activeRemote();
+        return remote ? remote->username() : std::string();
     }
 
     std::string SettingsModel::password() {
-        ensurePasswordLoaded();
-        return Password;
-    }
-
-    void SettingsModel::setPassword(std::string password) {
-        if (PasswordLoading)
-            return; // The real value is not known yet, it must not be replaced (and later written) by a guess.
-        if (PasswordLoaded && PasswordKnown && Password == password)
-            return;
-        Password = password;
-        PasswordLoaded = true;
-        PasswordKnown = true;
-        PasswordDirty = true;
+        auto *remote = activeRemote();
+        return remote ? remote->password() : std::string();
     }
 
     bool SettingsModel::passwordLoaded() const {
-        return PasswordLoaded;
+        const auto *remote = activeRemote();
+        return remote ? remote->passwordLoaded() : true;
     }
 
     bool SettingsModel::passwordLoading() const {
-        return PasswordLoading;
+        const auto *remote = activeRemote();
+        return remote && remote->passwordLoading();
     }
 
     void SettingsModel::setPasswordLoadingCallback(std::function<void()> callback) {
         PasswordLoadingCallback = std::move(callback);
-    }
-
-    bool SettingsModel::rememberPassword() {
-        return RememberPassword;
-    }
-
-    void SettingsModel::setRememberPassword(bool rememberPassword) {
-        RememberPassword = rememberPassword;
     }
 
     bool SettingsModel::autoConnect() {
@@ -89,10 +110,145 @@ namespace StructuraSystems::Client {
         return Credentials.isAvailable();
     }
 
-    std::string SettingsModel::loadedAccount() const {
-        if (LoadedUsername.empty() && LoadedServerPath.empty())
-            return "";
-        return CredentialStore::accountKey(LoadedUsername, LoadedServerPath);
+    namespace {
+        /** Marks a keychain access of the model as running, see SettingsModel::KeychainBusy. */
+        struct KeychainGuard {
+            explicit KeychainGuard(int &counter) : Counter(counter) { ++Counter; }
+            ~KeychainGuard() { --Counter; }
+            KeychainGuard(const KeychainGuard &) = delete;
+            KeychainGuard &operator=(const KeychainGuard &) = delete;
+            int &Counter;
+        };
+    }
+
+    std::unique_ptr<RemoteSettings> SettingsModel::createRemote(std::string id) {
+        auto remote = std::make_unique<RemoteSettings>(std::move(id), *Settings, Credentials);
+        remote->setPasswordLoadingCallback([this]() {
+            if (PasswordLoadingCallback)
+                PasswordLoadingCallback();
+        });
+        return remote;
+    }
+
+    SettingsModel::RemoteError SettingsModel::validate(const std::string &serverPath, const std::string &username,
+                                                       const std::string &ignoreId) const {
+        if (serverPath.empty())
+            return RemoteError::EmptyServer;
+        const auto key = serverKey(QString::fromStdString(serverPath));
+        for (const auto &remote : Remotes) {
+            if (remote->id() == ignoreId)
+                continue;
+            // The keychain account is built from user name and address, so two such remotes would share an entry.
+            if (remote->username() == username && serverKey(QString::fromStdString(remote->serverPath())) == key)
+                return RemoteError::Duplicate;
+        }
+        return RemoteError::None;
+    }
+
+    SettingsModel::RemoteResult SettingsModel::addRemote(std::string name, std::string serverPath, std::string username,
+                                                         std::string password, bool rememberPassword) {
+        // A keychain access of another call is still running (it spins an event loop): the list must not change under it.
+        if (KeychainBusy > 0)
+            return {RemoteError::Busy, ""};
+        const KeychainGuard guard(KeychainBusy);
+        serverPath = trimmed(serverPath);
+        name = trimmed(name);
+        const auto error = validate(serverPath, username, std::string());
+        if (error != RemoteError::None)
+            return {error, ""};
+
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
+        auto remote = createRemote(id);
+        remote->setName(name.empty() ? defaultName(serverPath) : name);
+        remote->setServerPath(serverPath);
+        remote->setUsername(username);
+        remote->setRememberPassword(rememberPassword);
+        remote->setPassword(std::move(password));
+        remote->store();
+        remote->syncKeychain();
+        Remotes.push_back(std::move(remote));
+        storeRemoteOrder();
+        if (ActiveRemoteId.empty() || !activeRemote()) {
+            ActiveRemoteId = id;
+            storeActiveRemote();
+        }
+        Settings->sync();
+        return {RemoteError::None, id};
+    }
+
+    SettingsModel::RemoteResult SettingsModel::updateRemote(const std::string &id, std::string name, std::string serverPath,
+                                                            std::string username, std::string password,
+                                                            bool passwordEdited, bool rememberPassword) {
+        auto *remote = findRemote(id);
+        if (!remote)
+            return {RemoteError::NotFound, id};
+        if (remote->passwordLoading() || KeychainBusy > 0)
+            return {RemoteError::Busy, id};
+        const KeychainGuard guard(KeychainBusy);
+        serverPath = trimmed(serverPath);
+        name = trimmed(name);
+        const auto error = validate(serverPath, username, id);
+        if (error != RemoteError::None)
+            return {error, id};
+
+        remote->setName(name.empty() ? defaultName(serverPath) : name);
+        remote->setServerPath(serverPath);
+        remote->setUsername(username);
+        remote->setRememberPassword(rememberPassword);
+        if (passwordEdited)
+            remote->setPassword(std::move(password));
+        remote->store();
+        remote->syncKeychain();
+        return {RemoteError::None, id};
+    }
+
+    SettingsModel::RemoteResult SettingsModel::removeRemote(const std::string &id) {
+        const auto iterator = std::find_if(Remotes.begin(), Remotes.end(),
+                                           [&id](const auto &remote) { return remote->id() == id; });
+        if (iterator == Remotes.end())
+            return {RemoteError::NotFound, id};
+        if ((*iterator)->passwordLoading() || KeychainBusy > 0)
+            return {RemoteError::Busy, id};
+        const KeychainGuard guard(KeychainBusy);
+
+        (*iterator)->remove();
+        Remotes.erase(iterator);
+        storeRemoteOrder();
+        if (ActiveRemoteId == id) {
+            ActiveRemoteId = Remotes.empty() ? std::string() : Remotes.front()->id();
+            storeActiveRemote();
+        }
+        Settings->sync();
+        return {RemoteError::None, id};
+    }
+
+    bool SettingsModel::setActiveRemote(const std::string &id) {
+        if (!findRemote(id))
+            return false;
+        if (ActiveRemoteId == id)
+            return true;
+        ActiveRemoteId = id;
+        storeActiveRemote();
+        Settings->sync();
+        return true;
+    }
+
+    void SettingsModel::storeRemoteOrder() {
+        QStringList order;
+        for (const auto &remote : Remotes)
+            order << QString::fromStdString(remote->id());
+        if (order.isEmpty())
+            Settings->remove(QString::fromStdString(REMOTES_ORDER_KEY));
+        else
+            Settings->setValue(QString::fromStdString(REMOTES_ORDER_KEY), order);
+    }
+
+    void SettingsModel::storeActiveRemote() {
+        const auto key = QString::fromStdString(CONNECTION_SETTINGS_GROUP_NAME + "/" + ACTIVE_REMOTE_MAP_ENTRY);
+        if (ActiveRemoteId.empty())
+            Settings->remove(key);
+        else
+            Settings->setValue(key, QString::fromStdString(ActiveRemoteId));
     }
 
     void SettingsModel::migrateLegacyWorkingDirectory() {
@@ -104,177 +260,113 @@ namespace StructuraSystems::Client {
 
         bool migrated = false;
         for (const auto &oldKey : oldKeys) {
-            if (!Settings.contains(oldKey))
+            if (!Settings->contains(oldKey))
                 continue;
-            if (!Settings.contains(newKey)) {
-                Settings.setValue(newKey, Settings.value(oldKey));
+            if (!Settings->contains(newKey)) {
+                Settings->setValue(newKey, Settings->value(oldKey));
                 migrated = true;
             }
-            Settings.remove(oldKey);
+            Settings->remove(oldKey);
         }
         if (migrated)
-            Settings.sync();
+            Settings->sync();
     }
 
-    void SettingsModel::removeLegacyPassword() {
-        const auto key = QString::fromStdString(CONNECTION_SETTINGS_GROUP_NAME + "/" + PASSWORD_MAP_ENTRY);
-        if (!Settings.contains(key))
+    void SettingsModel::migrateSingleConnection() {
+        Settings->beginGroup(QStringLiteral("REMOTES"));
+        const bool hasRemotes = !Settings->childKeys().isEmpty() || !Settings->childGroups().isEmpty();
+        Settings->endGroup();
+        if (hasRemotes)
             return;
-        Settings.remove(key);
-        Settings.sync();
+
+        const auto prefix = QString::fromStdString(CONNECTION_SETTINGS_GROUP_NAME + "/");
+        const auto serverKeyName = prefix + QString::fromStdString(SERVER_PATH_MAP_ENTRY);
+        const auto usernameKeyName = prefix + QString::fromStdString(USERNAME_MAP_ENTRY);
+        const auto rememberKeyName = prefix + QString::fromStdString(REMEMBER_PASSWORD_MAP_ENTRY);
+        const auto passwordKeyName = prefix + QString::fromStdString(PASSWORD_MAP_ENTRY);
+        const auto markerKeyName = prefix + QString::fromStdString(LEGACY_PASSWORD_REMOTE_MAP_ENTRY);
+
+        const auto server = Settings->value(serverKeyName).toString();
+        const auto user = Settings->value(usernameKeyName).toString();
+        if (server.isEmpty() && user.isEmpty())
+            return;
+
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const auto group = QStringLiteral("REMOTES/") + id + QLatin1Char('/');
+        const auto serverAddress = server.trimmed().toStdString();
+        Settings->setValue(group + QStringLiteral("NAME"), QString::fromStdString(defaultName(serverAddress)));
+        Settings->setValue(group + QStringLiteral("SERVER_PATH"), server);
+        Settings->setValue(group + QStringLiteral("USERNAME"), user);
+        Settings->setValue(group + QStringLiteral("REMEMBER_PASSWORD"), Settings->value(rememberKeyName, true).toBool());
+        Settings->setValue(QString::fromStdString(REMOTES_ORDER_KEY), QStringList{id});
+        Settings->setValue(prefix + QString::fromStdString(ACTIVE_REMOTE_MAP_ENTRY), id);
+        // The plaintext password moves into the keychain with the first load of this remote's password.
+        if (Settings->contains(passwordKeyName))
+            Settings->setValue(markerKeyName, id);
+        Settings->remove(serverKeyName);
+        Settings->remove(usernameKeyName);
+        Settings->remove(rememberKeyName);
+        Settings->sync();
     }
 
-    void SettingsModel::ensurePasswordLoaded() {
-        // The keychain read spins an event loop, so this can be entered again meanwhile. While loading, the
-        // password reads as empty and passwordLoading() is true; nothing is written to the keychain in that time.
-        if (PasswordLoaded || PasswordLoading)
-            return;
-        PasswordLoading = true;
-        if (PasswordLoadingCallback)
-            PasswordLoadingCallback();
-        loadPassword();
-        PasswordLoaded = true;
-        PasswordLoading = false;
-        if (PasswordLoadingCallback)
-            PasswordLoadingCallback();
-    }
+    void SettingsModel::loadRemotes() {
+        Remotes.clear();
+        Settings->beginGroup(QStringLiteral("REMOTES"));
+        const auto storedOrder = Settings->value(QStringLiteral("ORDER")).toStringList();
+        const auto groups = Settings->childGroups();
+        Settings->endGroup();
 
-    void SettingsModel::loadPassword() {
-        Password = "";
+        QStringList ids;
+        for (const auto &id : storedOrder)
+            if (groups.contains(id) && !ids.contains(id))
+                ids << id;
+        for (const auto &id : groups) // Groups that are missing in the order list are not lost.
+            if (!ids.contains(id))
+                ids << id;
 
-        const auto legacyKey = QString::fromStdString(CONNECTION_SETTINGS_GROUP_NAME + "/" + PASSWORD_MAP_ENTRY);
-        const bool hasLegacy = Settings.contains(legacyKey);
-        const auto legacyPassword = Settings.value(legacyKey).toString().toStdString();
-        const auto account = loadedAccount();
-
-        if (RememberPassword && !account.empty()) {
-            const auto result = Credentials.readPassword(account);
-            if (result.Status == CredentialStore::ReadStatus::Found) {
-                // The keychain is newer than a legacy plaintext entry that might still exist.
-                Password = result.Password;
-                PasswordKnown = true;
-                if (hasLegacy)
-                    removeLegacyPassword();
-                return;
-            }
-            if (result.Status == CredentialStore::ReadStatus::Error) {
-                // A failed read is not "no password": it must never lead to an entry being overwritten or deleted.
-                if (hasLegacy && !legacyPassword.empty()) {
-                    Password = legacyPassword;
-                    PasswordKnown = true;
-                    // Not dirty: the keychain may hold a newer entry that is only unreadable right now, a stale
-                    // plaintext value must not overwrite it with the next save.
-                } else {
-                    PasswordKnown = false;
-                }
-                return;
-            }
+        const auto prefix = QString::fromStdString(CONNECTION_SETTINGS_GROUP_NAME + "/");
+        const auto legacyOwner = Settings->value(prefix + QString::fromStdString(LEGACY_PASSWORD_REMOTE_MAP_ENTRY)).toString();
+        for (const auto &id : ids) {
+            auto remote = createRemote(id.toStdString());
+            remote->load();
+            if (id == legacyOwner)
+                remote->setLegacyPassword(prefix + QString::fromStdString(PASSWORD_MAP_ENTRY),
+                                          prefix + QString::fromStdString(LEGACY_PASSWORD_REMOTE_MAP_ENTRY));
+            Remotes.push_back(std::move(remote));
         }
 
-        // No keychain entry (or the keychain is not used): only a legacy plaintext password can be left.
-        PasswordKnown = true;
-        if (!hasLegacy)
-            return;
-        if (legacyPassword.empty()) {
-            removeLegacyPassword();
-            return;
-        }
-        Password = legacyPassword;
-        if (!RememberPassword) {
-            // The password must not be persisted: keep it in memory only.
-            removeLegacyPassword();
-        } else if (account.empty()) {
-            // Nothing to attach the password to yet; the legacy entry stays until a save with a username / server.
-            PasswordDirty = true;
-        } else if (Credentials.writePassword(account, legacyPassword)) {
-            removeLegacyPassword();
-        } else {
-            qWarning() << "Could not migrate the stored password to the keychain, keeping the legacy entry.";
-            PasswordDirty = true;
-        }
+        ActiveRemoteId = Settings->value(prefix + QString::fromStdString(ACTIVE_REMOTE_MAP_ENTRY)).toString().toStdString();
+        if (!findRemote(ActiveRemoteId))
+            ActiveRemoteId = Remotes.empty() ? std::string() : Remotes.front()->id();
     }
 
     void SettingsModel::readFromMemory() {
         migrateLegacyWorkingDirectory();
-        Settings.beginGroup(WORKSPACE_SETTINGS_GROUP_NAME);
-        WorkingDirectory = Settings.value(WORKING_DIRECTORY_MAP_ENTRY).toString().toStdString();
-        Settings.endGroup();
-        Settings.beginGroup(CONNECTION_SETTINGS_GROUP_NAME);
-        ServerPath = Settings.value(SERVER_PATH_MAP_ENTRY).toString().toStdString();
-        Username = Settings.value(USERNAME_MAP_ENTRY).toString().toStdString();
-        RememberPassword = Settings.value(REMEMBER_PASSWORD_MAP_ENTRY, true).toBool();
-        AutoConnect = Settings.value(AUTO_CONNECT_MAP_ENTRY, true).toBool();
-        Settings.endGroup();
-        LoadedUsername = Username;
-        LoadedServerPath = ServerPath;
-        LoadedRememberPassword = RememberPassword;
-        // The password itself is loaded lazily, see ensurePasswordLoaded().
-    }
-
-    void SettingsModel::initWithDefaults() {
-        WorkingDirectory = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation).toStdString();
-        ServerPath = "";
-        Username = "";
-        Password = "";
-        RememberPassword = true;
-        // LoadedUsername / LoadedServerPath stay as they are, so the next save removes the previous keychain entry.
-        PasswordLoaded = true;
-        PasswordKnown = true;
-        PasswordDirty = true;
-    }
-
-    void SettingsModel::syncKeychain() {
-        if (PasswordLoading)
-            return; // Do not write or delete anything based on a value that is not loaded yet.
-        const auto oldAccount = loadedAccount();
-        const auto newAccount = Username.empty() && ServerPath.empty() ? std::string()
-                                                                       : CredentialStore::accountKey(Username, ServerPath);
-        const bool accountChanged = oldAccount != newAccount;
-        const bool rememberChanged = RememberPassword != LoadedRememberPassword;
-        if (!PasswordDirty && !accountChanged && !rememberChanged)
-            return; // Nothing changed: do not touch the keychain.
-
-        // The current value has to be known before it is moved to another account.
-        ensurePasswordLoaded();
-
-        bool newAccountDone = true;
-        if (!newAccount.empty()) {
-            if (!RememberPassword)
-                newAccountDone = Credentials.deletePassword(newAccount);
-            else if (!PasswordKnown)
-                newAccountDone = false; // The read failed: leave the stored entries alone, retry later.
-            else if (!Password.empty())
-                newAccountDone = Credentials.writePassword(newAccount, Password);
-            else if (PasswordDirty)
-                newAccountDone = Credentials.deletePassword(newAccount);
-        }
-
-        bool allDone = newAccountDone;
-        // The entry of the previous username / server must not stay behind.
-        if (newAccountDone && !oldAccount.empty() && accountChanged)
-            allDone = Credentials.deletePassword(oldAccount);
-
-        if (newAccountDone && !newAccount.empty())
-            removeLegacyPassword(); // An old plaintext value must never overwrite the keychain at the next start.
-        if (allDone) {
-            LoadedUsername = Username;
-            LoadedServerPath = ServerPath;
-            LoadedRememberPassword = RememberPassword;
-            PasswordDirty = false;
-        }
+        Settings->beginGroup(QString::fromStdString(WORKSPACE_SETTINGS_GROUP_NAME));
+        WorkingDirectory = Settings->value(QString::fromStdString(WORKING_DIRECTORY_MAP_ENTRY)).toString().toStdString();
+        Settings->endGroup();
+        Settings->beginGroup(QString::fromStdString(CONNECTION_SETTINGS_GROUP_NAME));
+        AutoConnect = Settings->value(QString::fromStdString(AUTO_CONNECT_MAP_ENTRY), true).toBool();
+        Settings->endGroup();
+        migrateSingleConnection();
+        loadRemotes();
+        // The passwords themselves are loaded lazily, see RemoteSettings::ensurePasswordLoaded().
     }
 
     void SettingsModel::saveData() {
-        Settings.beginGroup(WORKSPACE_SETTINGS_GROUP_NAME);
-        Settings.setValue(WORKING_DIRECTORY_MAP_ENTRY, QString::fromStdString(WorkingDirectory));
-        Settings.endGroup();
-        Settings.beginGroup(CONNECTION_SETTINGS_GROUP_NAME);
-        Settings.setValue(SERVER_PATH_MAP_ENTRY, QString::fromStdString(ServerPath));
-        Settings.setValue(USERNAME_MAP_ENTRY, QString::fromStdString(Username));
-        Settings.setValue(REMEMBER_PASSWORD_MAP_ENTRY, RememberPassword);
-        Settings.setValue(AUTO_CONNECT_MAP_ENTRY, AutoConnect);
-        Settings.endGroup();
+        Settings->beginGroup(QString::fromStdString(WORKSPACE_SETTINGS_GROUP_NAME));
+        Settings->setValue(QString::fromStdString(WORKING_DIRECTORY_MAP_ENTRY), QString::fromStdString(WorkingDirectory));
+        Settings->endGroup();
+        Settings->beginGroup(QString::fromStdString(CONNECTION_SETTINGS_GROUP_NAME));
+        Settings->setValue(QString::fromStdString(AUTO_CONNECT_MAP_ENTRY), AutoConnect);
+        Settings->endGroup();
 
-        syncKeychain();
+        // The remotes are persisted when they change; this only retries a keychain write that failed before.
+        // Not while another keychain access is running; the next save tries again.
+        if (KeychainBusy > 0)
+            return;
+        const KeychainGuard guard(KeychainBusy);
+        for (const auto &remote : Remotes)
+            remote->syncKeychain();
     }
 }

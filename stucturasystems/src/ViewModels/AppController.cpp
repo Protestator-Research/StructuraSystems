@@ -52,6 +52,7 @@
 #include "RecentProjectsModel.h"
 #include "SettingsController.h"
 #include "../Models/ItemModels/ProjectItemModel.h"
+#include "../Models/ServerKey.h"
 #include "../Models/Libraries/CodeScanner.h"
 #include "../Models/Libraries/DocumentWorkspace.h"
 #include "../Models/Libraries/RemoteLibraries.h"
@@ -255,6 +256,7 @@ namespace StructuraSystems::Client {
         // Warm-ups and recycling of the document workspaces run one after another, never in parallel.
         WorkspacePool.setMaxThreadCount(1);
         connect(Settings, &SettingsController::saved, this, &AppController::onSettingsSaved);
+        connect(Settings, &SettingsController::remotesChanged, this, &AppController::onRemotesChanged);
 
         RemotePool.setMaxThreadCount(1);
         // The libraries of the project usages on the server: cached under <AppData>/libraries/<project id>/<commit id>/.
@@ -289,15 +291,6 @@ namespace StructuraSystems::Client {
         // The standard library is loaded in the background from the start, so that the first document does not wait for it; the
         // status bar shows how far it is. After the folder was opened: that does not wait for the standard library.
         QTimer::singleShot(0, this, [this]() { prepareSpareWorkspace(true); });
-    }
-
-    namespace {
-        QString serverKey(const QString &serverAddress) {
-            auto address = serverAddress.trimmed().toLower();
-            while (address.endsWith(QLatin1Char('/')))
-                address.chop(1);
-            return QString::fromLatin1(QCryptographicHash::hash(address.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
-        }
     }
 
     void AppController::updateRemoteCacheDirectory(const QString &serverAddress) {
@@ -362,6 +355,11 @@ namespace StructuraSystems::Client {
     bool AppController::usageBranchesLoading() const { return UsageBranchesLoading; }
 
     namespace {
+        /** Tab key of an online document: the project is identified by the server it lives on and its id. */
+        QString onlineDocumentKey(const QString &serverKey, const QString &projectId) {
+            return QStringLiteral("online:") + serverKey + QLatin1Char(':') + projectId;
+        }
+
         /** The project of the list with the id, null if there is none. */
         std::shared_ptr<SysMLv2::REST::Project> findProject(const ProjectList &projects, const QString &projectId) {
             for (const auto &project : projects)
@@ -377,6 +375,9 @@ namespace StructuraSystems::Client {
             return UsageState::NoDocument;
         if (!document->isOnline())
             return UsageState::NotOnline;
+        // The project list belongs to the connected server; a document of another one cannot be changed from it.
+        if (document->serverKey() != ConnectedKey)
+            return UsageState::Offline;
         const auto project = findProject(OnlineProjects->getProjects(), projectId);
         if (project == nullptr)
             return UsageState::Invalid;
@@ -427,6 +428,7 @@ namespace StructuraSystems::Client {
             return;
         Connected = connected;
         emit connectedChanged();
+        updateReachability();
     }
 
     void AppController::setTwinsLoading(bool loading) {
@@ -506,6 +508,33 @@ namespace StructuraSystems::Client {
         return true;
     }
 
+    bool AppController::documentReachable(const DocumentModel *document) const {
+        return document != nullptr && document->isOnline() && Connected && BackendConnection != nullptr
+               && document->serverKey() == ConnectedKey;
+    }
+
+    bool AppController::requireConnectionFor(DocumentModel *document) {
+        if (!requireConnection())
+            return false;
+        if (document != nullptr && document->isOnline() && document->serverKey() != ConnectedKey) {
+            emitNotify(2, tr("This document belongs to another remote. Switch to that remote to continue."));
+            return false;
+        }
+        return true;
+    }
+
+    bool AppController::currentDocumentReachable() const {
+        return documentReachable(CurrentDocument);
+    }
+
+    void AppController::updateReachability() {
+        const bool reachable = currentDocumentReachable();
+        if (reachable == LastReachable)
+            return;
+        LastReachable = reachable;
+        emit currentDocumentReachableChanged();
+    }
+
     // ------------------------------------------------------------------ local projects
 
     void AppController::openWorkingDirectoryIfPresent() {
@@ -526,6 +555,15 @@ namespace StructuraSystems::Client {
         const auto directory = Settings->workingDirectory();
         if (!directory.isEmpty() && directory != LoadedFolder && QDir(directory).exists())
             loadFolder(directory);
+    }
+
+    void AppController::onRemotesChanged() {
+        // A remote was added, edited, removed or selected: an earlier failed attempt says nothing about the new situation.
+        AutoConnectFailed = false;
+        // The cache belongs to the server of a live connection; otherwise it follows the active remote.
+        // After a disconnect it stays with the server that was connected, so that the usages of its open documents remain.
+        if (!Connected && CacheFollowsSettings)
+            updateRemoteCacheDirectory(Settings->serverPath());
     }
 
     void AppController::openFolder(const QUrl &folder) {
@@ -859,6 +897,7 @@ namespace StructuraSystems::Client {
             emit currentIndexChanged();
         if (documentChanged) {
             emit currentDocumentChanged();
+            updateReachability();
             refreshProblems();
             updateHistoryContext();
             loadHistory();
@@ -905,7 +944,7 @@ namespace StructuraSystems::Client {
         const auto projects = OnlineProjects->getProjects();
         if (row < 0 || row >= int(projects.size()) || projects[row] == nullptr)
             return false;
-        return Documents->indexOfKey(QStringLiteral("online:") + uuidText(projects[row]->getId())) >= 0;
+        return Documents->indexOfKey(onlineDocumentKey(ConnectedKey, uuidText(projects[row]->getId()))) >= 0;
     }
 
     void AppController::saveCurrent() {
@@ -1014,7 +1053,8 @@ namespace StructuraSystems::Client {
     }
 
     void AppController::startRemoteDownload(DocumentModel *document) {
-        if (!Connected || BackendConnection == nullptr || RemoteBusy || !document->isOnline() || ConnectedKey != CacheKey)
+        if (!Connected || BackendConnection == nullptr || RemoteBusy || !document->isOnline() || ConnectedKey != CacheKey
+            || document->serverKey() != ConnectedKey)
             return;
         const auto projectId = document->projectId();
         const auto commitId = document->commitId();
@@ -1055,7 +1095,9 @@ namespace StructuraSystems::Client {
 
     void AppController::refreshRemoteUsages(bool askServer) {
         const auto document = CurrentDocument;
-        if (!document || !document->isOnline() || document->projectId().isEmpty() || document->commitId().isEmpty()) {
+        // The cache is the one of the connected / active server: the libraries of a document from another one are not in it.
+        if (!document || !document->isOnline() || document->projectId().isEmpty() || document->commitId().isEmpty()
+            || document->serverKey() != CacheKey) {
             ++RemoteUsageGeneration;
             RemoteUsages->setEntries({});
             setRemoteUsagesLoading(false);
@@ -1191,7 +1233,7 @@ namespace StructuraSystems::Client {
             emitNotify(2, tr("Project usages belong to online projects. Open an online project first."));
             return false;
         }
-        if (!requireConnection())
+        if (!requireConnectionFor(document))
             return false;
         if (document->detached()) {
             emitNotify(2, tr("You are viewing an older commit. Return to the branch head to change the project usages."));
@@ -1481,7 +1523,14 @@ namespace StructuraSystems::Client {
             return;
         }
         const auto username = Settings->username().toStdString();
+        // Captured now: the remote can be changed in the settings while the connection is being made.
+        const auto remoteId = Settings->activeRemoteId();
+        const auto remoteName = Settings->activeRemoteName();
         const auto password = Settings->password().toStdString();
+        // Reading the password can spin an event loop (keychain), Busy is not set yet: if another remote was selected
+        // meanwhile, that selection has started its own connection and these values belong to the wrong remote.
+        if (Settings->activeRemoteId() != remoteId || Connected)
+            return;
         if (Settings->passwordLoading()) {
             // Another call is still waiting for the keychain, the password read above is not the real one.
             emitNotify(2, tr("The password is still being read from the keychain. Please try again in a moment."));
@@ -1498,7 +1547,7 @@ namespace StructuraSystems::Client {
                 result.Projects = result.Service->getAllProjects();
                 return result;
             },
-            [this, serverPath, automatic](ConnectResult result) {
+            [this, serverPath, remoteName, automatic](ConnectResult result) {
                 AutoConnectFailed = false;
                 BackendConnection = std::move(result.Service);
                 // The libraries of the project usages are cached per server: the one this connection goes to.
@@ -1510,7 +1559,7 @@ namespace StructuraSystems::Client {
                 populateOnlineProjects(result.Projects);
                 // Documents that stayed open while offline get their history back.
                 loadHistory();
-                setStatusText(tr("Connected to %1").arg(Settings->serverPath()));
+                setStatusText(tr("Connected to %1").arg(remoteName.isEmpty() ? QString::fromStdString(serverPath) : remoteName));
                 if (!automatic)
                     emitNotify(1, tr("Connected to the backend."));
 
@@ -1543,6 +1592,46 @@ namespace StructuraSystems::Client {
         setStatusText(tr("Disconnected"));
     }
 
+    void AppController::selectRemote(const QString &id) {
+        if (id.isEmpty() || id == Settings->activeRemoteId() || !Settings->hasRemote(id))
+            return;
+        if (Busy) {
+            emitNotify(2, tr("Another operation is still running. Please wait until it has finished."));
+            return;
+        }
+        const bool wasConnected = Connected;
+        if (wasConnected)
+            disconnectFromBackend();
+        if (!Settings->setActiveRemote(id))
+            return;
+        AutoConnectFailed = false;
+        // Until the next connection the cache follows the active remote again.
+        CacheFollowsSettings = true;
+        updateRemoteCacheDirectory(Settings->serverPath());
+        if (wasConnected)
+            startConnect(false);
+        else
+            autoConnectToBackend();
+    }
+
+    bool AppController::removeRemote(const QString &id) {
+        if (Busy) {
+            // A connection to this remote may be in the making.
+            emitNotify(2, tr("Another operation is still running. Please wait until it has finished."));
+            return false;
+        }
+        if (Connected && id == Settings->activeRemoteId()) {
+            emitNotify(2, tr("This remote is connected. Disconnect first to remove it."));
+            return false;
+        }
+        const auto error = Settings->removeRemote(id);
+        if (!error.isEmpty()) {
+            emitNotify(2, error);
+            return false;
+        }
+        return true;
+    }
+
     void AppController::refreshOnlineProjects() {
         if (!requireConnection())
             return;
@@ -1571,8 +1660,8 @@ namespace StructuraSystems::Client {
                 service->deleteProject(projectId);
                 return service->getAllProjects();
             },
-            [this, idText, name, server = ConnectedServer](ProjectList remaining) {
-                const int openIndex = Documents->indexOfKey(QStringLiteral("online:") + idText);
+            [this, idText, name, server = ConnectedServer, connectedKey = ConnectedKey](ProjectList remaining) {
+                const int openIndex = Documents->indexOfKey(onlineDocumentKey(connectedKey, idText));
                 if (openIndex >= 0)
                     closeDocument(openIndex);
                 if (HistoryProjectId == idText)
@@ -1605,7 +1694,7 @@ namespace StructuraSystems::Client {
             return;
 
         const auto project = projects[row];
-        const auto key = QStringLiteral("online:") + QString::fromStdString(boost::uuids::to_string(project->getId()));
+        const auto key = onlineDocumentKey(ConnectedKey, QString::fromStdString(boost::uuids::to_string(project->getId())));
         const int existing = Documents->indexOfKey(key);
         if (existing >= 0) {
             updateCurrentDocument(existing);
@@ -1629,7 +1718,7 @@ namespace StructuraSystems::Client {
                 content.Elements = std::move(state.Elements);
                 return content;
             },
-            [this, key, server = ConnectedServer](OnlineProjectContent content) {
+            [this, key, server = ConnectedServer, connectedKey = ConnectedKey](OnlineProjectContent content) {
                 try {
                     RecentProjects->add(RecentProjectsModel::Online, QString::fromStdString(content.Project->getName()), server,
                                         uuidText(content.Project->getId()));
@@ -1640,6 +1729,7 @@ namespace StructuraSystems::Client {
                         return;
                     }
                     auto *document = new DocumentModel(content.Project, content.Commit, std::move(content.Elements));
+                    document->setServerKey(connectedKey);
                     document->setBranch(content.BranchId, content.BranchName);
                     openDocument(key, document);
                 } catch (const std::exception &ex) {
@@ -1696,8 +1786,8 @@ namespace StructuraSystems::Client {
             }
 
             case RecentProjectsModel::Online: {
-                // Projects are found by their id on the server of the live connection; without one, on the server of the settings
-                // (the connection to be made goes to that one).
+                // Projects are found by their id on the server of the live connection; without one, on the server of the remote
+                // that is connected for it.
                 if (Connected) {
                     if (serverKey(entry.Location) != ConnectedKey) {
                         emitNotify(2, tr("The project %1 belongs to another server than the connected one. Disconnect first.").arg(entry.Title), entry.Location);
@@ -1706,14 +1796,19 @@ namespace StructuraSystems::Client {
                     openRecentOnlineProject(entry.ProjectId, entry.Location);
                     return;
                 }
-                if (serverKey(entry.Location) != serverKey(Settings->serverPath())) {
-                    emitNotify(2, tr("The project %1 belongs to another server than the one configured in the settings.").arg(entry.Title), entry.Location);
+                // The remote of that server (the active one preferred) is connected, the project is opened afterwards.
+                const auto remoteId = Settings->remoteIdForServer(entry.Location);
+                if (remoteId.isEmpty()) {
+                    emitNotify(2, tr("No remote is configured for the server of the project %1. Add one in the settings.").arg(entry.Title), entry.Location);
                     return;
                 }
                 if (Busy) {
                     emitNotify(2, tr("Another operation is still running. Please wait until it has finished."));
                     return;
                 }
+                // Activated without the side effects of selectRemote(): the connection is made below.
+                if (remoteId != Settings->activeRemoteId())
+                    Settings->setActiveRemote(remoteId);
                 // Connect first; the project is opened by the callback of connectToBackend().
                 PendingRecentProjectId = entry.ProjectId;
                 PendingRecentServer = entry.Location;
@@ -1786,7 +1881,7 @@ namespace StructuraSystems::Client {
 
     void AppController::commitCurrent(const QString &message) {
         const auto document = CurrentDocument;
-        if (!document || !requireConnection())
+        if (!document || !requireConnectionFor(document))
             return;
         if (!document->isOnline()) {
             emitNotify(2, tr("This project is not online yet. Upload it first."));
@@ -1853,7 +1948,7 @@ namespace StructuraSystems::Client {
 
     void AppController::uploadCurrent() {
         const auto document = CurrentDocument;
-        if (!document || !requireConnection())
+        if (!document || !requireConnectionFor(document))
             return;
         if (document->readOnly()) {
             emitNotify(2, tr("The Quickstart is read-only and cannot be uploaded."));
@@ -1894,13 +1989,15 @@ namespace StructuraSystems::Client {
                 result.Projects = service->getAllProjects();
                 return result;
             },
-            [this, guard](UploadResult result) {
+            [this, guard, connectedKey = ConnectedKey](UploadResult result) {
                 if (guard) {
+                    guard->setServerKey(connectedKey);
                     guard->applyUpload(result.Project, result.Commit);
                     if (const auto defaultBranch = result.Project->getDefaultBranch(); defaultBranch != nullptr)
                         guard->setBranch(uuidText(defaultBranch->getId()), QString::fromStdString(defaultBranch->getName()));
                 }
                 populateOnlineProjects(result.Projects);
+                updateReachability();
                 loadHistory();
                 emitNotify(1, tr("Project uploaded."));
             });
@@ -1934,7 +2031,7 @@ namespace StructuraSystems::Client {
 
     void AppController::createDigitalTwin(const QString &name) {
         const auto document = CurrentDocument;
-        if (!document || !requireConnection())
+        if (!document || !requireConnectionFor(document))
             return;
         if (!document->isOnline() || document->getCommit() == nullptr) {
             emitNotify(2, tr("A digital twin can only be created for an online project."));
@@ -1980,7 +2077,8 @@ namespace StructuraSystems::Client {
 
     void AppController::loadHistory() {
         const auto document = CurrentDocument;
-        if (!document || !document->isOnline() || !Connected || BackendConnection == nullptr || document->getProject() == nullptr) {
+        // Silent: a document of another remote just has no history while that remote is not connected.
+        if (!documentReachable(document) || document->getProject() == nullptr) {
             clearHistory();
             return;
         }
@@ -2076,7 +2174,7 @@ namespace StructuraSystems::Client {
     }
 
     void AppController::refreshHistory() {
-        if (!requireConnection())
+        if (!requireConnectionFor(CurrentDocument))
             return;
         if (!CurrentDocument || !CurrentDocument->isOnline()) {
             emitNotify(2, tr("Branches and history are only available for online projects."));
@@ -2087,7 +2185,7 @@ namespace StructuraSystems::Client {
 
     void AppController::switchBranch(const QString &branchId) {
         const auto document = CurrentDocument;
-        if (!document || !requireConnection())
+        if (!document || !requireConnectionFor(document))
             return;
         if (!document->isOnline()) {
             emitNotify(2, tr("Branches are only available for online projects."));
@@ -2126,7 +2224,7 @@ namespace StructuraSystems::Client {
 
     void AppController::checkoutCommit(const QString &commitId) {
         const auto document = CurrentDocument;
-        if (!document || !requireConnection())
+        if (!document || !requireConnectionFor(document))
             return;
         if (!document->isOnline()) {
             emitNotify(2, tr("The history is only available for online projects."));
@@ -2198,7 +2296,7 @@ namespace StructuraSystems::Client {
 
     void AppController::createBranch(const QString &name, const QString &fromCommitId, bool switchToBranch) {
         const auto document = CurrentDocument;
-        if (!document || !requireConnection())
+        if (!document || !requireConnectionFor(document))
             return;
         if (!document->isOnline() || document->getProject() == nullptr) {
             emitNotify(2, tr("Branches are only available for online projects."));

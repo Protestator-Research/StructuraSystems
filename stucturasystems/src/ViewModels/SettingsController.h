@@ -11,11 +11,13 @@
 #include <QUrl>
 #include <QtQml/qqmlregistration.h>
 
+#include "RemoteListModel.h"
 #include "../Models/SettingsModel.h"
 
 namespace StructuraSystems::Client {
     /**
-     * QML facing wrapper around the SettingsModel. Changes of the properties are held in memory until save() is called.
+     * QML facing wrapper around the SettingsModel. Changes of the properties are held in memory until save() is called;
+     * the saved remotes are the exception: adding, changing, removing and activating one persists it right away.
      */
     class SettingsController : public QObject {
         Q_OBJECT
@@ -23,11 +25,12 @@ namespace StructuraSystems::Client {
         QML_UNCREATABLE("SettingsController is owned by AppController.")
         Q_PROPERTY(QString workingDirectory READ workingDirectory WRITE setWorkingDirectory NOTIFY workingDirectoryChanged)
         Q_PROPERTY(QUrl workingDirectoryUrl READ workingDirectoryUrl WRITE setWorkingDirectoryUrl NOTIFY workingDirectoryChanged)
-        Q_PROPERTY(QString serverPath READ serverPath WRITE setServerPath NOTIFY serverPathChanged)
-        Q_PROPERTY(QString username READ username WRITE setUsername NOTIFY usernameChanged)
-        Q_PROPERTY(QString password READ password WRITE setPassword NOTIFY passwordChanged)
-        /** If false the password is not stored in the keychain and only kept in memory. */
-        Q_PROPERTY(bool rememberPassword READ rememberPassword WRITE setRememberPassword NOTIFY rememberPasswordChanged)
+        /** The saved remotes (backend servers); one of them is the active one. */
+        Q_PROPERTY(StructuraSystems::Client::RemoteListModel *remotes READ remotes CONSTANT)
+        /** Id of the active remote, empty if there is none. */
+        Q_PROPERTY(QString activeRemoteId READ activeRemoteId NOTIFY activeRemoteChanged)
+        /** Name of the active remote, empty if there is none. */
+        Q_PROPERTY(QString activeRemoteName READ activeRemoteName NOTIFY activeRemoteChanged)
         /** If true the application connects to the backend automatically when the Online destination is opened. */
         Q_PROPERTY(bool autoConnect READ autoConnect WRITE setAutoConnect NOTIFY autoConnectChanged)
         /** true while the password is read from the keychain; saving and connecting must wait for it. */
@@ -46,17 +49,35 @@ namespace StructuraSystems::Client {
         [[nodiscard]] QUrl workingDirectoryUrl() const;
         void setWorkingDirectoryUrl(const QUrl &url);
 
+        [[nodiscard]] RemoteListModel *remotes() const;
+        [[nodiscard]] QString activeRemoteId() const;
+        [[nodiscard]] QString activeRemoteName() const;
+
+        /** Adds a remote and makes it the active one if it is the first. @return an empty string or the error text. */
+        Q_INVOKABLE QString addRemote(const QString &name, const QString &serverPath, const QString &username,
+                                      const QString &password, bool rememberPassword);
+        /**
+         * Changes a remote. The password is only replaced if passwordEdited is true, so the dialog never has to read it.
+         * @return an empty string or the error text.
+         */
+        Q_INVOKABLE QString updateRemote(const QString &id, const QString &name, const QString &serverPath,
+                                         const QString &username, const QString &password, bool passwordEdited,
+                                         bool rememberPassword);
+        /** Removes a remote including its keychain entry. @return an empty string or the error text. */
+        Q_INVOKABLE QString removeRemote(const QString &id);
+        /** Makes the remote the active one. Connecting is up to the caller (AppController::selectRemote). */
+        Q_INVOKABLE bool setActiveRemote(const QString &id);
+
+        /** @return true if there is a remote with this id. */
+        [[nodiscard]] bool hasRemote(const QString &id) const;
+        /** Id of the remote whose server address is the same server (see serverKey()), the active one preferred; empty if none. */
+        [[nodiscard]] QString remoteIdForServer(const QString &serverAddress) const;
+
+        /* The values of the active remote, empty if there is none. */
         [[nodiscard]] QString serverPath() const;
-        void setServerPath(const QString &serverPath);
-
         [[nodiscard]] QString username() const;
-        void setUsername(const QString &username);
-
+        /** Loads the password from the keychain on first use, see RemoteSettings::password(). */
         [[nodiscard]] QString password() const;
-        void setPassword(const QString &password);
-
-        [[nodiscard]] bool rememberPassword() const;
-        void setRememberPassword(bool rememberPassword);
 
         [[nodiscard]] bool autoConnect() const;
         void setAutoConnect(bool autoConnect);
@@ -78,10 +99,10 @@ namespace StructuraSystems::Client {
 
     signals:
         void workingDirectoryChanged();
-        void serverPathChanged();
-        void usernameChanged();
-        void passwordChanged();
-        void rememberPasswordChanged();
+        /** The active remote or one of its shown values changed. */
+        void activeRemoteChanged();
+        /** A remote was added, changed, removed or activated. */
+        void remotesChanged();
         void autoConnectChanged();
         void keychainAvailableChanged();
         void passwordLoadingChanged();
@@ -90,7 +111,12 @@ namespace StructuraSystems::Client {
         void saved();
 
     private:
+        /** Refreshes the list model and notifies after the remotes changed. */
+        void remotesUpdated();
+        [[nodiscard]] static QString remoteErrorText(SettingsModel::RemoteError error);
+
         SettingsModel Settings;
+        RemoteListModel *Remotes;
         QSettings AppearanceSettings;
         int ThemeMode = 0;
 

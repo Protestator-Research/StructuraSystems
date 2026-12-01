@@ -52,11 +52,9 @@ Chip {
                 required property bool isCurrent
 
                 text: isDefault ? qsTr("%1  (default)").arg(name) : name
-                checkable: true
-                checked: isCurrent
+                // No check mark: it would look as if several branches could be chosen. The current one is set in bold.
+                font.weight: isCurrent ? Font.DemiBold : Font.Normal
                 onTriggered: {
-                    // The check mark follows the document, not the click.
-                    checked = Qt.binding(() => entry.isCurrent)
                     if (!entry.isCurrent)
                         chip.branchSelected(entry.branchId, entry.name)
                 }
@@ -67,7 +65,7 @@ Chip {
 
         MenuItem {
             text: qsTr("New branch…")
-            enabled: chip.enabled && !AppController.busy && AppController.connected
+            enabled: chip.enabled && !AppController.busy && AppController.currentDocumentReachable
             icon.source: Theme.iconAdd
             icon.width: Theme.iconSizeSmall
             icon.height: Theme.iconSizeSmall

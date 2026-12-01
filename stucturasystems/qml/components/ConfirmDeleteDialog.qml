@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import StructuraSystems
 
-// Confirmation for deleting a project (and, with openForUsage, for removing a project usage). A local project is moved to the recycle bin, an online project is deleted on
+// Confirmation for deleting a project (and, with openForUsage / openForRemote, for removing a project usage or a remote). A local project is moved to the recycle bin, an online project is deleted on
 // the server for good: the user has to type its name first.
 AppDialog {
     id: dialog
@@ -38,6 +38,18 @@ AppDialog {
         confirmText = qsTr("Remove")
         sourceRow = -1
         projectName = usageId
+        nameField.text = ""
+        open()
+    }
+
+    /** Asks before a remote is removed; confirmed reports (-1, id of the remote). */
+    function openForRemote(remoteId, remoteName) {
+        customTitle = qsTr("Remove remote?")
+        customMessage = qsTr("Remove the remote \"%1\"? Its stored password is deleted from the keychain. Projects on the server are not affected.")
+                .arg(remoteName)
+        confirmText = qsTr("Remove")
+        sourceRow = -1
+        projectName = remoteId
         nameField.text = ""
         open()
     }

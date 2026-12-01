@@ -43,7 +43,7 @@ Pane {
             IconToolButton {
                 iconSource: Theme.iconRefresh
                 tip: qsTr("Refresh history")
-                enabled: AppController.connected && !AppController.historyLoading
+                enabled: AppController.currentDocumentReachable && !AppController.historyLoading
                 onClicked: AppController.refreshHistory()
             }
             IconToolButton {
@@ -285,7 +285,7 @@ Pane {
                                     }
                                     TonalButton {
                                         text: qsTr("Create branch here")
-                                        enabled: !AppController.busy && AppController.connected
+                                        enabled: !AppController.busy && AppController.currentDocumentReachable
                                         icon.source: Theme.iconBranch
                                         icon.width: Theme.iconSizeSmall
                                         icon.height: Theme.iconSizeSmall
@@ -308,10 +308,10 @@ Pane {
                 anchors.fill: parent
                 visible: !AppController.historyLoading && panel.count === 0
                 iconSource: Theme.iconHistory
-                title: AppController.connected ? qsTr("No commits yet") : qsTr("Not connected")
-                text: AppController.connected
+                title: AppController.currentDocumentReachable ? qsTr("No commits yet") : qsTr("Not connected")
+                text: AppController.currentDocumentReachable
                       ? qsTr("The project has no commits on the server. Commit your changes to start the history.")
-                      : qsTr("Connect to the server to see the branches and commits of this project.")
+                      : qsTr("Connect to the remote of this project to see its branches and commits.")
             }
         }
     }

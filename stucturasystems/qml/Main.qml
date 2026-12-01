@@ -15,7 +15,7 @@ ApplicationWindow {
     readonly property bool busy: AppController.busy
     readonly property bool canSave: doc !== null && doc.isLocalFile && !busy
     readonly property bool canParse: doc !== null && !busy
-    readonly property bool canCommit: doc !== null && doc.isOnline && AppController.connected && !busy && !doc.detached
+    readonly property bool canCommit: doc !== null && doc.isOnline && AppController.currentDocumentReachable && !busy && !doc.detached
     readonly property bool isOnlineDoc: doc !== null && doc.isOnline
     readonly property bool canUpload: doc !== null && !doc.isOnline && !doc.readOnly && AppController.connected && !busy
 
@@ -241,6 +241,13 @@ ApplicationWindow {
     function confirmRemoveUsage(usageId, usedProjectName) {
         removeUsageDialog.usageDocument = root.doc
         removeUsageDialog.openForUsage(usageId, usedProjectName, root.doc ? root.doc.title : "")
+    }
+
+    function editRemote(remoteId) {
+        const remote = AppController.settings.remotes.get(remoteId)
+        if (remote.remoteId === undefined)
+            return
+        remoteDialog.openForEdit(remote.remoteId, remote.name, remote.serverPath, remote.username, remote.rememberPassword)
     }
 
     function selectDestination(index) {
@@ -808,7 +815,7 @@ ApplicationWindow {
                     }
                     BranchChip {
                         visible: root.isOnlineDoc
-                        enabled: !root.busy && AppController.connected
+                        enabled: !root.busy && AppController.currentDocumentReachable
                         branchName: root.doc ? root.doc.branchName : ""
                         detached: root.doc !== null && root.doc.detached
                         onBranchSelected: (branchId, name) => root.requestSwitchBranch(branchId, name)
@@ -1109,6 +1116,15 @@ ApplicationWindow {
         id: settingsDialog
         onAddUsageRequested: addUsageDialog.openPicker()
         onRemoveUsageRequested: (usageId, name) => root.confirmRemoveUsage(usageId, name)
+        onAddRemoteRequested: remoteDialog.openForNew()
+        onEditRemoteRequested: remoteId => root.editRemote(remoteId)
+        onRemoveRemoteRequested: (remoteId, name) => removeRemoteDialog.openForRemote(remoteId, name)
+    }
+    // Adds / edits a remote, and asks before one is removed (the settings and the Online panel open them).
+    RemoteDialog { id: remoteDialog }
+    ConfirmDeleteDialog {
+        id: removeRemoteDialog
+        onConfirmed: (row, remoteId) => AppController.removeRemote(remoteId)
     }
     // The one dialog for adding a project usage, and the one that asks before one is removed (used by the project list, the tab
     // menu and the settings).
