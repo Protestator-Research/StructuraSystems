@@ -654,6 +654,8 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         currentIndex: AppController.currentIndex
+                        // Hidden (overflowed) tabs have width 0; a gap per tab would remain with the default spacing of 1.
+                        spacing: 0
                         Material.background: "transparent"
                         background: null
                         // Own list without the stock 2 px highlight; every tab draws its own 3 px indicator.
@@ -665,6 +667,10 @@ ApplicationWindow {
                             boundsBehavior: Flickable.StopAtBounds
                             flickableDirection: Flickable.AutoFlickIfNeeded
                             snapMode: ListView.SnapToItem
+                            // Left/Right follow the model order, which includes hidden tabs: handled by tabs.selectNeighbour().
+                            keyNavigationEnabled: false
+                            Keys.onLeftPressed: event => { tabs.selectNeighbour(-1); event.accepted = true }
+                            Keys.onRightPressed: event => { tabs.selectNeighbour(1); event.accepted = true }
                             highlightMoveDuration: Theme.durationMedium1
                             highlightResizeDuration: 0
                             highlightRangeMode: ListView.ApplyRange
@@ -672,6 +678,96 @@ ApplicationWindow {
                             preferredHighlightEnd: width - 48
                             highlight: null
                         }
+
+                        // Number of tabs that do not fit and are reachable through the overflow button.
+                        property int overflowCount: 0
+                        // Model rows of the hidden tabs (reassigned when it changes, so bindings on it are re-evaluated).
+                        property var overflowedRows: []
+
+                        // Selects the previous/next tab that is not hidden and gives it the keyboard focus.
+                        function selectNeighbour(step) {
+                            for (let i = tabs.currentIndex + step; i >= 0 && i < tabRepeater.count; i += step) {
+                                const item = tabRepeater.itemAt(i)
+                                if (!item || item.overflowed)
+                                    continue
+                                tabs.setCurrentIndex(i)
+                                item.forceActiveFocus()
+                                return
+                            }
+                        }
+
+                        function scheduleOverflow() {
+                            Qt.callLater(tabs.updateOverflow)
+                        }
+
+                        // Only the most recently used tabs stay visible when not all of them fit. The model order and the
+                        // indices do not change, hidden tabs are merely collapsed to width 0.
+                        function updateOverflow() {
+                            const items = []
+                            let sum = 0
+                            for (let i = 0; i < tabRepeater.count; i++) {
+                                const item = tabRepeater.itemAt(i)
+                                if (!item)
+                                    continue
+                                items.push(item)
+                            }
+                            // The array is untyped, so the properties of the tab delegate are found.
+                            for (const item of items)
+                                sum += item.naturalWidth
+
+                            // The width is measured including the overflow button: whether the button is shown must not change the
+                            // result, otherwise showing it (which narrows the bar) could flip the decision back and forth.
+                            const buttonWidth = overflowButton.width
+                            const total = tabs.availableWidth + (tabs.overflowCount > 0 ? buttonWidth : 0)
+                            const hidden = []
+                            if (sum > total) {
+                                const available = total - buttonWidth
+                                // The current tab and the tab of the other split side always stay visible.
+                                const candidates = []
+                                let used = 0
+                                for (const item of items) {
+                                    if (item.index === AppController.currentIndex || item.onOtherSide || item.activeFocus)
+                                        used += item.naturalWidth
+                                    else
+                                        candidates.push(item)
+                                }
+                                // Strictly most recently used first: the first tab that does not fit ends the walk.
+                                candidates.sort((a, b) => b.lastUsed - a.lastUsed)
+                                let fits = true
+                                for (const item of candidates) {
+                                    if (fits && used + item.naturalWidth <= available) {
+                                        used += item.naturalWidth
+                                    } else {
+                                        fits = false
+                                        hidden.push(item)
+                                    }
+                                }
+                            }
+
+                            const rows = []
+                            for (const item of items) {
+                                const isHidden = hidden.indexOf(item) >= 0
+                                item.overflowed = isHidden
+                                if (isHidden)
+                                    rows.push(item.index)
+                            }
+                            // Only reassigned on a real change: the menu is rebuilt from it.
+                            if (rows.length !== tabs.overflowedRows.length || rows.some((row, i) => row !== tabs.overflowedRows[i]))
+                                tabs.overflowedRows = rows
+                            tabs.overflowCount = rows.length
+                        }
+
+                        onAvailableWidthChanged: scheduleOverflow()
+                        Component.onCompleted: scheduleOverflow()
+                        Connections {
+                            target: root
+                            function onOtherDocChanged() { tabs.scheduleOverflow() }
+                        }
+                        Connections {
+                            target: AppController
+                            function onCurrentIndexChanged() { tabs.scheduleOverflow() }
+                        }
+
                         onCurrentIndexChanged: {
                             if (currentIndex === AppController.currentIndex)
                                 return
@@ -684,7 +780,17 @@ ApplicationWindow {
                         }
 
                         Repeater {
+                            id: tabRepeater
+
                             model: AppController.documents
+                            // Synchronous, so a new tab does not show up in a bar that is too wide for a frame. The tab is
+                            // fully created here (its implicitWidth is valid); the deferred update corrects partial states
+                            // while the repeater is still creating its first items.
+                            onItemAdded: {
+                                tabs.updateOverflow()
+                                tabs.scheduleOverflow()
+                            }
+                            onItemRemoved: tabs.scheduleOverflow()
 
                             TabButton {
                                 id: tab
@@ -693,8 +799,18 @@ ApplicationWindow {
                                 required property string title
                                 required property bool modified
                                 required property DocumentModel document
+                                required property double lastUsed
 
-                                width: Math.min(Math.max(implicitWidth, 120), 240)
+                                // Width of the tab when it is shown (depends on implicitWidth only, not on width or visible).
+                                readonly property real naturalWidth: Math.min(Math.max(implicitWidth, 120), 240)
+                                // Set by TabBar.updateOverflow(): the tab does not fit and is reachable through the overflow menu.
+                                property bool overflowed: false
+
+                                width: overflowed ? 0 : naturalWidth
+                                visible: !overflowed
+                                onLastUsedChanged: tabs.scheduleOverflow()
+                                onNaturalWidthChanged: tabs.scheduleOverflow()
+                                onActiveFocusChanged: tabs.scheduleOverflow()
                                 padding: 0
                                 topPadding: 0
                                 bottomPadding: 0
@@ -808,6 +924,46 @@ ApplicationWindow {
                         }
                     }
 
+                    IconToolButton {
+                        id: overflowButton
+                        visible: tabs.overflowCount > 0
+                        iconSource: Theme.iconExpand
+                        tip: qsTr("More open documents (%1)").arg(tabs.overflowCount)
+                        onClicked: overflowMenu.popup(overflowButton, overflowButton.width - overflowMenu.implicitWidth, overflowButton.height)
+
+                        AppMenu {
+                            id: overflowMenu
+
+                            // The rows may shift when a document is closed: never keep the menu open across that.
+                            Connections {
+                                target: AppController.documents
+                                function onCountChanged() { overflowMenu.close() }
+                            }
+
+                            // One entry per hidden tab. Hidden documents have no entry at all, so the keyboard cannot reach them.
+                            Instantiator {
+                                model: tabs.overflowedRows
+                                delegate: MenuItem {
+                                    id: overflowItem
+
+                                    required property int modelData
+                                    // Resolved once; the entry acts on the document, not on a row that may have shifted.
+                                    readonly property DocumentModel entryDocument: AppController.documents.at(overflowItem.modelData)
+
+                                    text: overflowItem.entryDocument === null ? ""
+                                          : overflowItem.entryDocument.modified ? overflowItem.entryDocument.title + " ●"
+                                                                                : overflowItem.entryDocument.title
+                                    onTriggered: {
+                                        const row = AppController.documents.indexOfDocument(overflowItem.entryDocument)
+                                        if (row >= 0)
+                                            root.showTab(row)
+                                    }
+                                }
+                                onObjectAdded: (index, object) => overflowMenu.insertItem(index, object)
+                                onObjectRemoved: (index, object) => overflowMenu.removeItem(object)
+                            }
+                        }
+                    }
                     IconToolButton {
                         iconSource: Theme.iconSplit
                         toggle: true

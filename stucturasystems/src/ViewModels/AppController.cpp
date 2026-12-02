@@ -906,6 +906,9 @@ namespace StructuraSystems::Client {
         if (indexChanged)
             emit currentIndexChanged();
         if (documentChanged) {
+            // The tab bar keeps the most recently used tabs visible.
+            if (newDocument != nullptr)
+                Documents->touch(newIndex);
             emit currentDocumentChanged();
             updateReachability();
             refreshProblems();

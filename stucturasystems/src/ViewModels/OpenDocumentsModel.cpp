@@ -28,6 +28,8 @@ namespace StructuraSystems::Client {
                 return document->modified();
             case DocumentRole:
                 return QVariant::fromValue(document);
+            case LastUsedRole:
+                return QVariant::fromValue(Entries.at(index.row()).LastUsed);
             default:
                 return {};
         }
@@ -37,7 +39,8 @@ namespace StructuraSystems::Client {
         return {
             {TitleRole, "title"},
             {ModifiedRole, "modified"},
-            {DocumentRole, "document"}
+            {DocumentRole, "document"},
+            {LastUsedRole, "lastUsed"}
         };
     }
 
@@ -49,7 +52,7 @@ namespace StructuraSystems::Client {
         const int row = int(Entries.size());
         document->setParent(this);
         beginInsertRows(QModelIndex(), row, row);
-        Entries.append({key, document});
+        Entries.append({key, document, ++UseCounter});
         endInsertRows();
         connect(document, &DocumentModel::modifiedChanged, this, [this, document]() { documentChanged(document); });
         emit countChanged();
@@ -87,6 +90,17 @@ namespace StructuraSystems::Client {
 
     DocumentModel *OpenDocumentsModel::at(int index) const {
         return (index >= 0 && index < Entries.size()) ? Entries.at(index).Document : nullptr;
+    }
+
+    void OpenDocumentsModel::touch(int index) {
+        if (index < 0 || index >= Entries.size())
+            return;
+        // Already the most recent one: nothing changes.
+        if (Entries.at(index).LastUsed == UseCounter)
+            return;
+        Entries[index].LastUsed = ++UseCounter;
+        const auto changed = this->index(index);
+        emit dataChanged(changed, changed, {LastUsedRole});
     }
 
     void OpenDocumentsModel::documentChanged(DocumentModel *document) {
