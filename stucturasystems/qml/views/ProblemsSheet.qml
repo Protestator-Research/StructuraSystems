@@ -11,7 +11,7 @@ Pane {
     id: sheet
 
     property bool expanded: false
-    readonly property int headerHeight: 36
+    readonly property int headerHeight: 48
     /** Height of the list below the header; can be changed by dragging the upper edge. */
     property int bodyHeight: 190
     readonly property int minBodyHeight: 96
@@ -40,11 +40,11 @@ Pane {
     padding: 0
     implicitHeight: headerHeight + (expanded ? bodyHeight : 0) + 1
     clip: true
-    Material.background: Theme.panel
+    Material.background: Theme.surfaceContainerLow
 
     Behavior on implicitHeight {
         enabled: !sheet.resizing
-        NumberAnimation { duration: Theme.animationDuration; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Theme.durationShort4; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingStandard }
     }
 
     Rectangle {
@@ -52,7 +52,7 @@ Pane {
         anchors.left: parent.left
         anchors.right: parent.right
         height: 1
-        color: Theme.outline
+        color: Theme.outlineVariant
     }
 
     // Hidden helper that puts text onto the clipboard.
@@ -101,34 +101,45 @@ Pane {
         height: sheet.headerHeight
         hoverEnabled: true
         onClicked: sheet.expanded = !sheet.expanded
+        Keys.onReturnPressed: event => { header.click(); event.accepted = true }
+        Keys.onEnterPressed: event => { header.click(); event.accepted = true }
 
         Accessible.name: qsTr("Problems")
         ToolTip.visible: hovered
         ToolTip.text: sheet.expanded ? qsTr("Collapse the problem list") : qsTr("Expand the problem list")
-        ToolTip.delay: 700
+        ToolTip.delay: Theme.tooltipDelay
 
         background: Rectangle {
-            color: header.hovered ? Qt.alpha(Theme.textPrimary, 0.05) : "transparent"
+            color: "transparent"
+
+            StateLayer {
+                color: Theme.textOnSurface
+                hovered: header.hovered
+                pressed: header.down
+                focused: header.visualFocus
+            }
+            FocusRing { active: header.visualFocus; inset: true }
         }
         contentItem: RowLayout {
-            spacing: 8
+            spacing: Theme.spacingS
 
-            Item { Layout.preferredWidth: 6 }
+            Item { Layout.preferredWidth: Theme.spacingS }
             Icon {
-                size: 18
+                size: Theme.iconSizeSmall
+                color: AppController.problems.count > 0 ? Theme.warning : Theme.success
                 source: AppController.problems.count > 0 ? Theme.iconWarning : Theme.iconCheck
             }
             Label {
                 text: qsTr("Problems (%1)").arg(AppController.problems.count)
-                font.weight: Font.Medium
-                color: Theme.textPrimary
+                font: Theme.typeTitleSmall
+                color: Theme.textOnSurface
             }
             Item { Layout.fillWidth: true }
             Icon {
-                size: 18
-                source: sheet.expanded ? Theme.iconMoveDown : Theme.iconMoveUp
+                size: Theme.iconSizeSmall
+                source: sheet.expanded ? Theme.iconExpand : Theme.iconCollapse
             }
-            Item { Layout.preferredWidth: 6 }
+            Item { Layout.preferredWidth: Theme.spacingS }
         }
     }
 
@@ -144,8 +155,29 @@ Pane {
         model: AppController.problems
         opacity: sheet.expanded ? 1 : 0
         boundsBehavior: Flickable.StopAtBounds
+        // The delegate of the current row (untyped, its `row` is a required property of the delegate).
+        readonly property var current: currentItem
+        keyNavigationEnabled: true
+        activeFocusOnTab: sheet.expanded
+        // The focus ring is for the keyboard only: a mouse or touch press hides it until the next key or Tab.
+        property bool keyboardFocus: false
+        onActiveFocusChanged: {
+            if (activeFocus) {
+                keyboardFocus = true
+                // Keyboard focus is always visible: without a current row the first one becomes current.
+                if (currentIndex < 0 && count > 0)
+                    currentIndex = 0
+            }
+        }
+        Keys.onPressed: keyboardFocus = true
+        TapHandler {
+            acceptedButtons: Qt.AllButtons
+            onPressedChanged: if (pressed) list.keyboardFocus = false
+        }
+        Keys.onReturnPressed: if (current) sheet.problemActivated(current.row)
+        Keys.onEnterPressed: if (current) sheet.problemActivated(current.row)
         ScrollBar.vertical: ScrollBar { }
-        Behavior on opacity { NumberAnimation { duration: Theme.animationDuration; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: Theme.durationShort4; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingStandard } }
 
         delegate: ItemDelegate {
             id: problem
@@ -159,8 +191,11 @@ Pane {
             required property int severity
 
             width: ListView.view.width
-            height: 34
+            height: 56
+            leftPadding: Theme.spacingL
+            rightPadding: Theme.spacingL
             hoverEnabled: true
+            background: ListItemBackground { focused: list.activeFocus && list.keyboardFocus && problem.ListView.isCurrentItem }
             onClicked: sheet.problemActivated(problem.row)
 
             TapHandler {
@@ -168,44 +203,41 @@ Pane {
                 onTapped: copyMenu.popup()
             }
 
-            Menu {
+            AppMenu {
                 id: copyMenu
 
                 MenuItem {
                     text: qsTr("Copy")
-                    icon.source: Theme.iconDocument
-                    icon.color: "transparent"
+                    icon.source: Theme.iconCopy
                     onTriggered: sheet.copyText(sheet.fullMessage(problem.message))
                 }
             }
 
-            ToolTip {
+            // Long messages are wrapped by the tooltip instead of producing one wider than the window.
+            AppToolTip {
                 visible: problem.hovered
-                delay: 700
-                // Long messages are wrapped instead of producing a tooltip wider than the window.
-                contentItem: Label {
-                    text: sheet.fullMessage(problem.message)
-                    wrapMode: Text.Wrap
-                    width: Math.min(implicitWidth, 520)
-                    color: Material.foreground
-                }
+                text: sheet.fullMessage(problem.message)
             }
 
             contentItem: RowLayout {
-                spacing: 10
-                Icon { size: 16; source: Theme.severityIcon(problem.severity) }
+                spacing: Theme.spacingL
+                Icon {
+                    color: Theme.severityColor(problem.severity)
+                    source: Theme.severityIcon(problem.severity)
+                }
                 Label {
                     Layout.fillWidth: true
                     text: sheet.singleLine(problem.message)
                     elide: Text.ElideRight
-                    color: Theme.textPrimary
+                    font: Theme.typeBodyLarge
+                    color: Theme.textOnSurface
                 }
                 Label {
                     visible: problem.line >= 0
                     text: problem.column >= 0 ? qsTr("Line %1, column %2").arg(problem.line).arg(problem.column + 1)
                                               : qsTr("Line %1").arg(problem.line)
-                    color: Theme.textSecondary
-                    font.pixelSize: 12
+                    color: Theme.textOnSurfaceVariant
+                    font: Theme.typeBodySmall
                 }
             }
         }
@@ -214,7 +246,7 @@ Pane {
             anchors.centerIn: parent
             visible: AppController.problems.count === 0
             text: qsTr("No problems found. Press F5 to check the document.")
-            color: Theme.textSecondary
+            color: Theme.textOnSurfaceVariant
         }
     }
 }

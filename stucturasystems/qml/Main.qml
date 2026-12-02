@@ -15,9 +15,9 @@ ApplicationWindow {
     readonly property bool busy: AppController.busy
     readonly property bool canSave: doc !== null && doc.isLocalFile && !busy
     readonly property bool canParse: doc !== null && !busy
-    readonly property bool canCommit: doc !== null && doc.isOnline && AppController.connected && !busy && !doc.detached
+    readonly property bool canCommit: doc !== null && doc.isOnline && AppController.currentDocumentReachable && !busy && !doc.detached
     readonly property bool isOnlineDoc: doc !== null && doc.isOnline
-    readonly property bool canUpload: doc !== null && !doc.isOnline && AppController.connected && !busy
+    readonly property bool canUpload: doc !== null && !doc.isOnline && !doc.readOnly && AppController.connected && !busy
 
     /** 0 explorer, 1 online, 2 digital twins */
     property int destination: 0
@@ -31,7 +31,7 @@ ApplicationWindow {
 
     /** Width of the side panel, adjustable by dragging its right edge. */
     property real panelWidth: Theme.panelWidth
-    readonly property real panelMinWidth: 200
+    readonly property real panelMinWidth: 240
     readonly property real panelMaxWidth: Math.max(panelMinWidth, Math.min(600, width * 0.45))
     readonly property real effectivePanelWidth: clampPanelWidth(panelWidth)
     property bool panelResizing: false
@@ -243,6 +243,13 @@ ApplicationWindow {
         removeUsageDialog.openForUsage(usageId, usedProjectName, root.doc ? root.doc.title : "")
     }
 
+    function editRemote(remoteId) {
+        const remote = AppController.settings.remotes.get(remoteId)
+        if (remote.remoteId === undefined)
+            return
+        remoteDialog.openForEdit(remote.remoteId, remote.name, remote.serverPath, remote.username, remote.rememberPassword)
+    }
+
     function selectDestination(index) {
         if (destination === index && panelOpen) {
             panelOpen = false
@@ -317,6 +324,13 @@ ApplicationWindow {
         if (windowState.maximized || fillsScreen)
             visibility = Window.Maximized
         _restored = true
+        Qt.callLater(root._autoConnect)
+    }
+
+    // Connects to the backend when the Online destination is active (the checks are made by AppController).
+    function _autoConnect() {
+        if (_restored && destination === 1)
+            AppController.autoConnectToBackend()
     }
 
     // Only the geometry of the normal (not maximized) window is remembered.
@@ -361,7 +375,11 @@ ApplicationWindow {
     onDocChanged: _syncPanes()
     onPanelOpenChanged: if (_restored) windowState.panelOpen = panelOpen
     onHistoryOpenChanged: if (_restored) windowState.historyOpen = historyOpen
-    onDestinationChanged: if (_restored) windowState.destination = destination
+    onDestinationChanged: {
+        if (_restored)
+            windowState.destination = destination
+        _autoConnect()
+    }
 
     onClosing: close => {
         if (!forceClose && AppController.hasUnsavedChanges()) {
@@ -397,8 +415,9 @@ ApplicationWindow {
 
     Material.theme: Theme.materialTheme
     Material.primary: Theme.primary
-    Material.accent: Theme.accent
+    Material.accent: Theme.primary
     Material.background: Theme.surface
+    Material.foreground: Theme.textOnSurface
 
     Settings {
         id: windowState
@@ -433,6 +452,28 @@ ApplicationWindow {
         }
     }
 
+    // ---------------------------------------------------------------- tooltips
+    // Every attached ToolTip.text / ToolTip.visible shares one ToolTip instance per engine. Give it the plain-tooltip look once.
+    Item {
+        id: tooltipStyler
+
+        Component.onCompleted: {
+            const tip = tooltipStyler.ToolTip.toolTip
+            tip.width = Qt.binding(() => Math.min(tip.implicitWidth, Theme.tooltipMaxWidth))
+            tip.topPadding = Theme.spacingXs
+            tip.bottomPadding = Theme.spacingXs
+            tip.leftPadding = Theme.spacingS
+            tip.rightPadding = Theme.spacingS
+            tip.background = tooltipSurface.createObject(tooltipStyler)
+            // Assigned from JavaScript the new content item is not reparented, so it is created inside the popup item.
+            const label = tooltipLabel.createObject(tip.background.parent, { tip: tip })
+            tip.contentItem = label
+        }
+
+        Component { id: tooltipSurface; TooltipSurface { } }
+        Component { id: tooltipLabel; TooltipLabel { } }
+    }
+
     // ---------------------------------------------------------------- shortcuts
     Shortcut { sequences: ["Ctrl+O"]; onActivated: root.openFolder() }
     Shortcut { sequences: ["Ctrl+Shift+O"]; onActivated: root.openFiles() }
@@ -458,6 +499,10 @@ ApplicationWindow {
 
         function onNotify(level, message, details) {
             snackbar.show(level, message, details)
+        }
+
+        function onAutoConnectRetryRequested() {
+            root._autoConnect()
         }
     }
 
@@ -498,10 +543,7 @@ ApplicationWindow {
         NavigationRail {
             Layout.fillHeight: true
             currentIndex: root.destination
-            panelOpen: root.panelOpen
             onDestinationClicked: index => root.selectDestination(index)
-            onAboutClicked: aboutDialog.open()
-            onSettingsClicked: settingsDialog.open()
         }
 
         // Collapsible side panel. The content keeps its width while the container animates.
@@ -511,7 +553,7 @@ ApplicationWindow {
             clip: true
             Behavior on Layout.preferredWidth {
                 enabled: !root.panelResizing
-                NumberAnimation { duration: Theme.animationDuration; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: Theme.durationShort4; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingStandard }
             }
 
             StackLayout {
@@ -543,7 +585,7 @@ ApplicationWindow {
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 width: 1
-                color: panelHandle.containsMouse || root.panelResizing ? Theme.accent : Theme.outline
+                color: panelHandle.containsMouse || root.panelResizing ? Theme.primary : Theme.outlineVariant
             }
 
             // Drag handle on the right edge to resize the panel; double click restores the default width.
@@ -595,16 +637,16 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 padding: 0
                 implicitHeight: 48
-                Material.background: Theme.card
+                Material.background: Theme.surface
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 6
-                    anchors.rightMargin: 6
+                    anchors.leftMargin: Theme.spacingS
+                    anchors.rightMargin: Theme.spacingS
                     spacing: 0
 
                     IconToolButton {
-                        iconSource: root.panelOpen ? Theme.iconBack : Theme.iconForward
+                        iconSource: root.panelOpen ? Theme.iconPanelClose : Theme.iconPanelOpen
                         tip: root.panelOpen ? qsTr("Hide side panel") : qsTr("Show side panel")
                         onClicked: root.panelOpen = !root.panelOpen
                     }
@@ -617,6 +659,22 @@ ApplicationWindow {
                         currentIndex: AppController.currentIndex
                         Material.background: "transparent"
                         background: null
+                        // Own list without the stock 2 px highlight; every tab draws its own 3 px indicator.
+                        contentItem: ListView {
+                            model: tabs.contentModel
+                            currentIndex: tabs.currentIndex
+                            spacing: tabs.spacing
+                            orientation: ListView.Horizontal
+                            boundsBehavior: Flickable.StopAtBounds
+                            flickableDirection: Flickable.AutoFlickIfNeeded
+                            snapMode: ListView.SnapToItem
+                            highlightMoveDuration: Theme.durationMedium1
+                            highlightResizeDuration: 0
+                            highlightRangeMode: ListView.ApplyRange
+                            preferredHighlightBegin: 48
+                            preferredHighlightEnd: width - 48
+                            highlight: null
+                        }
                         onCurrentIndexChanged: {
                             if (currentIndex === AppController.currentIndex)
                                 return
@@ -640,8 +698,11 @@ ApplicationWindow {
                                 required property DocumentModel document
 
                                 width: Math.min(Math.max(implicitWidth, 120), 240)
-                                padding: 6
-                                leftPadding: 12
+                                padding: 0
+                                topPadding: 0
+                                bottomPadding: 0
+                                leftPadding: Theme.spacingM
+                                rightPadding: Theme.spacingXs
 
                                 // The tab shown on the inactive side of the split editor.
                                 readonly property bool onOtherSide: root.splitOpen && tab.document === root.otherDoc
@@ -653,13 +714,35 @@ ApplicationWindow {
                                     tabMenu.popup()
                                 }
 
-                                Rectangle {
-                                    anchors.bottom: parent.bottom
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    height: 2
-                                    visible: tab.onOtherSide
-                                    color: Theme.outline
+                                background: Item {
+                                    StateLayer {
+                                        color: tab.checked ? Theme.primary : Theme.textOnSurfaceVariant
+                                        hovered: tab.hovered
+                                        pressed: tab.down
+                                        focused: tab.visualFocus
+                                    }
+                                    // Marks the tab that is shown on the inactive side of the split editor.
+                                    Rectangle {
+                                        anchors.bottom: parent.bottom
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        height: 2
+                                        visible: tab.onOtherSide
+                                        color: Theme.outlineVariant
+                                    }
+                                    // Active indicator of Material Design 3 primary tabs: as wide as the title (at least 24 px) and
+                                    // centred under it. The modified marker and the close button are not part of the width.
+                                    Rectangle {
+                                        anchors.bottom: parent.bottom
+                                        x: tab.leftPadding + tabTitle.x + (tabTitle.contentWidth - width) / 2
+                                        width: Math.max(Theme.spacingXl, tabTitle.contentWidth)
+                                        height: 3
+                                        topLeftRadius: 3
+                                        topRightRadius: 3
+                                        visible: tab.checked
+                                        color: Theme.primary
+                                    }
+                                    FocusRing { active: tab.visualFocus; inset: true }
                                 }
 
                                 TapHandler {
@@ -684,6 +767,8 @@ ApplicationWindow {
                                             root.moveTabDrag(centroid.scenePosition)
                                     }
                                 }
+                                Keys.onReturnPressed: event => { tab.click(); event.accepted = true }
+                                Keys.onEnterPressed: event => { tab.click(); event.accepted = true }
                                 // The Menu key and Shift+F10 open the menu of the focused tab.
                                 Keys.onPressed: event => {
                                     if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
@@ -693,29 +778,30 @@ ApplicationWindow {
                                 }
 
                                 contentItem: RowLayout {
-                                    spacing: 6
+                                    spacing: Theme.spacingS
                                     Label {
+                                        id: tabTitle
+
                                         Layout.fillWidth: true
                                         text: tab.title
                                         elide: Text.ElideRight
-                                        font.weight: tab.checked ? Font.DemiBold : Font.Normal
-                                        color: tab.checked ? Theme.textPrimary : Theme.textSecondary
+                                        font: Theme.typeTitleSmall
+                                        color: tab.checked ? Theme.primary : Theme.textOnSurfaceVariant
                                     }
                                     Label {
                                         visible: tab.modified
                                         text: "●"
-                                        font.pixelSize: 10
-                                        color: Theme.accent
+                                        font: Theme.typeLabelSmall
+                                        color: Theme.primary
                                         ToolTip.visible: modifiedHover.hovered
                                         ToolTip.text: qsTr("Unsaved changes")
+                                        ToolTip.delay: Theme.tooltipDelay
                                         HoverHandler { id: modifiedHover }
                                     }
                                     IconToolButton {
                                         iconSource: Theme.iconClose
-                                        iconSize: 16
-                                        implicitWidth: 28
-                                        implicitHeight: 28
-                                        padding: 0
+                                        iconSize: Theme.iconSizeSmall
+                                        containerSize: 28
                                         enabled: !root.busy
                                         tip: qsTr("Close (Ctrl+W)")
                                         onClicked: root.requestClose(tab.index, tab.title, tab.modified)
@@ -727,6 +813,7 @@ ApplicationWindow {
 
                     IconToolButton {
                         iconSource: Theme.iconSplit
+                        toggle: true
                         checked: root.splitOpen
                         enabled: root.splitOpen || AppController.documents.count > 1
                         tip: root.splitOpen ? qsTr("Close split view") : qsTr("Split editor (Ctrl+\\)")
@@ -734,7 +821,7 @@ ApplicationWindow {
                     }
                     BranchChip {
                         visible: root.isOnlineDoc
-                        enabled: !root.busy && AppController.connected
+                        enabled: !root.busy && AppController.currentDocumentReachable
                         branchName: root.doc ? root.doc.branchName : ""
                         detached: root.doc !== null && root.doc.detached
                         onBranchSelected: (branchId, name) => root.requestSwitchBranch(branchId, name)
@@ -743,6 +830,7 @@ ApplicationWindow {
                     IconToolButton {
                         visible: root.isOnlineDoc
                         iconSource: Theme.iconHistory
+                        toggle: true
                         checked: root.historyOpen
                         tip: root.historyOpen ? qsTr("Hide history") : qsTr("Show history")
                         onClicked: root.historyOpen = !root.historyOpen
@@ -751,9 +839,9 @@ ApplicationWindow {
                         visible: root.isOnlineDoc
                         Layout.preferredWidth: 1
                         Layout.preferredHeight: 24
-                        Layout.leftMargin: 4
-                        Layout.rightMargin: 4
-                        color: Theme.outline
+                        Layout.leftMargin: Theme.spacingXs
+                        Layout.rightMargin: Theme.spacingXs
+                        color: Theme.outlineVariant
                     }
                     IconToolButton {
                         iconSource: Theme.iconSave
@@ -783,14 +871,40 @@ ApplicationWindow {
                     Rectangle {
                         Layout.preferredWidth: 1
                         Layout.preferredHeight: 24
-                        Layout.leftMargin: 4
-                        Layout.rightMargin: 4
-                        color: Theme.outline
+                        Layout.leftMargin: Theme.spacingXs
+                        Layout.rightMargin: Theme.spacingXs
+                        color: Theme.outlineVariant
                     }
                     IconToolButton {
-                        iconSource: Theme.iconTheme
+                        iconSource: Theme.dark ? Theme.iconLightMode : Theme.iconDarkMode
                         tip: Theme.dark ? qsTr("Switch to light theme") : qsTr("Switch to dark theme")
                         onClicked: root.toggleTheme()
+                    }
+                    IconToolButton {
+                        iconSource: Theme.iconSettings
+                        tip: qsTr("Settings (Ctrl+,)")
+                        onClicked: settingsDialog.open()
+                    }
+                    IconToolButton {
+                        id: moreButton
+                        iconSource: Theme.iconMore
+                        tip: qsTr("More")
+                        onClicked: moreMenu.popup(moreButton, moreButton.width - moreMenu.implicitWidth, moreButton.height)
+
+                        AppMenu {
+                            id: moreMenu
+
+                            MenuItem {
+                                text: qsTr("Quickstart")
+                                icon.source: Theme.iconQuickstart
+                                onTriggered: AppController.openQuickstart()
+                            }
+                            MenuItem {
+                                text: qsTr("About")
+                                icon.source: Theme.iconInfo
+                                onTriggered: aboutDialog.open()
+                            }
+                        }
                     }
                 }
 
@@ -799,7 +913,7 @@ ApplicationWindow {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     height: 1
-                    color: Theme.outline
+                    color: Theme.outlineVariant
                 }
             }
 
@@ -827,7 +941,7 @@ ApplicationWindow {
 
                             handle: Rectangle {
                                 implicitWidth: 1
-                                color: SplitHandle.pressed || SplitHandle.hovered ? Theme.accent : Theme.outline
+                                color: SplitHandle.pressed || SplitHandle.hovered ? Theme.primary : Theme.outlineVariant
                             }
 
                             EditorPane {
@@ -885,35 +999,19 @@ ApplicationWindow {
                                 y: 0
                                 width: tabDropArea.side === 0 ? tabDropArea.splitX : tabDropArea.width - tabDropArea.splitX
                                 height: tabDropArea.height
-                                color: Qt.alpha(Theme.accent, 0.12)
+                                color: Theme.primaryContainer
+                                opacity: 0.7
                                 border.width: 2
-                                border.color: Theme.accent
+                                border.color: Theme.primary
                             }
                         }
 
-                        EmptyState {
+                        StartPage {
                             anchors.fill: parent
                             visible: root.doc === null
-                            iconSource: Theme.iconProject
-                            iconSize: 72
-                            title: qsTr("No project open")
-                            text: qsTr("Open a folder or file to start modeling, or create a new project. "
-                                       + "Double-click a project in the explorer to open it.")
-
-                            Button {
-                                text: qsTr("Open folder")
-                                highlighted: true
-                                icon.source: Theme.iconFolder
-                                icon.color: "transparent"
-                                onClicked: root.openFolder()
-                            }
-                            Button {
-                                text: qsTr("New project")
-                                flat: true
-                                icon.source: Theme.iconNewProject
-                                icon.color: "transparent"
-                                onClicked: root.newProject(false)
-                            }
+                            onOpenFolderRequested: root.openFolder()
+                            onOpenFilesRequested: root.openFiles()
+                            onNewProjectRequested: root.newProject(false)
                         }
                     }
                 }
@@ -924,7 +1022,7 @@ ApplicationWindow {
                     Layout.preferredWidth: root.historyVisible ? Theme.historyWidth : 0
                     clip: true
                     Behavior on Layout.preferredWidth {
-                        NumberAnimation { duration: Theme.animationDuration; easing.type: Easing.OutCubic }
+                        NumberAnimation { duration: Theme.durationShort4; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingStandard }
                     }
 
                     HistoryPanel {
@@ -941,7 +1039,7 @@ ApplicationWindow {
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
                         width: 1
-                        color: Theme.outline
+                        color: Theme.outlineVariant
                     }
                 }
             }
@@ -968,10 +1066,10 @@ ApplicationWindow {
         visible: root.draggedDoc !== null
         width: Math.min(Math.max(ghostLabel.implicitWidth + 24, 120), 240)
         height: 32
-        radius: 4
-        color: Theme.card
+        radius: Theme.shapeExtraSmall
+        color: Theme.surfaceContainerLow
         border.width: 1
-        border.color: Theme.accent
+        border.color: Theme.primary
         opacity: 0.9
 
         Drag.active: root.draggedDoc !== null
@@ -982,12 +1080,12 @@ ApplicationWindow {
         Label {
             id: ghostLabel
             anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
+            anchors.leftMargin: Theme.spacingM
+            anchors.rightMargin: Theme.spacingM
             verticalAlignment: Text.AlignVCenter
             text: root.draggedTitle
             elide: Text.ElideRight
-            color: Theme.textPrimary
+            color: Theme.textOnSurface
         }
     }
 
@@ -995,7 +1093,7 @@ ApplicationWindow {
         id: snackbar
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 16
+        anchors.bottomMargin: Theme.spacingL
         z: 100
         onDetailsRequested: details => {
             detailsDialog.details = details
@@ -1024,6 +1122,15 @@ ApplicationWindow {
         id: settingsDialog
         onAddUsageRequested: addUsageDialog.openPicker()
         onRemoveUsageRequested: (usageId, name) => root.confirmRemoveUsage(usageId, name)
+        onAddRemoteRequested: remoteDialog.openForNew()
+        onEditRemoteRequested: remoteId => root.editRemote(remoteId)
+        onRemoveRemoteRequested: (remoteId, name) => removeRemoteDialog.openForRemote(remoteId, name)
+    }
+    // Adds / edits a remote, and asks before one is removed (the settings and the Online panel open them).
+    RemoteDialog { id: remoteDialog }
+    ConfirmDeleteDialog {
+        id: removeRemoteDialog
+        onConfirmed: (row, remoteId) => AppController.removeRemote(remoteId)
     }
     // The one dialog for adding a project usage, and the one that asks before one is removed (used by the project list, the tab
     // menu and the settings).
@@ -1043,7 +1150,7 @@ ApplicationWindow {
     }
 
     // Context menu of a tab: split view and, for online documents, their project usages.
-    Menu {
+    AppMenu {
         id: tabMenu
 
         /** Index of the tab the menu was opened for. */
@@ -1066,7 +1173,7 @@ ApplicationWindow {
             visible: tabMenu.tabOnline
             height: visible ? implicitHeight : 0
             enabled: tabMenu.usable && !root.busy
-            text: qsTr("Add project usage...")
+            text: qsTr("Add project usage…")
             onTriggered: {
                 // The usages belong to the current document.
                 root.showTab(tabMenu.tabIndex)
@@ -1076,7 +1183,7 @@ ApplicationWindow {
         MenuItem {
             visible: tabMenu.tabOnline
             height: visible ? implicitHeight : 0
-            text: qsTr("Manage project usages...")
+            text: qsTr("Manage project usages…")
             onTriggered: {
                 root.showTab(tabMenu.tabIndex)
                 settingsDialog.open()

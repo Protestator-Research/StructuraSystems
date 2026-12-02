@@ -6,8 +6,10 @@
 
 #include <QStandardPaths>
 
+#include "../Models/ServerKey.h"
+
 namespace StructuraSystems::Client {
-    SettingsController::SettingsController(QObject *parent) : QObject(parent) {
+    SettingsController::SettingsController(QObject *parent) : QObject(parent), Remotes(new RemoteListModel(this)) {
         AppearanceSettings.beginGroup(APPEARANCE_SETTINGS_GROUP_NAME);
         ThemeMode = qBound(0, AppearanceSettings.value(THEME_MODE_ENTRY, 0).toInt(), 2);
         AppearanceSettings.endGroup();
@@ -15,6 +17,7 @@ namespace StructuraSystems::Client {
         StartView = qBound(0, AppearanceSettings.value(START_VIEW_ENTRY, 0).toInt(), 2);
         AppearanceSettings.endGroup();
         Settings.setPasswordLoadingCallback([this]() { emit passwordLoadingChanged(); });
+        remotesUpdated();
     }
 
     QString SettingsController::workingDirectory() const {
@@ -38,66 +41,155 @@ namespace StructuraSystems::Client {
         setWorkingDirectory(url.isLocalFile() ? url.toLocalFile() : url.toString());
     }
 
-    QString SettingsController::serverPath() const {
-        return QString::fromStdString(const_cast<SettingsModel &>(Settings).serverPath());
+    RemoteListModel *SettingsController::remotes() const {
+        return Remotes;
     }
 
-    void SettingsController::setServerPath(const QString &serverPath) {
-        if (serverPath == this->serverPath())
-            return;
-        Settings.setServerPath(serverPath.toStdString());
-        emit serverPathChanged();
+    QString SettingsController::activeRemoteId() const {
+        return QString::fromStdString(Settings.activeRemoteId());
+    }
+
+    QString SettingsController::activeRemoteName() const {
+        const auto *remote = Settings.activeRemote();
+        return remote ? QString::fromStdString(remote->name()) : QString();
+    }
+
+    QString SettingsController::remoteErrorText(SettingsModel::RemoteError error) {
+        switch (error) {
+            case SettingsModel::RemoteError::None:
+                return {};
+            case SettingsModel::RemoteError::EmptyServer:
+                return tr("Please enter the server address.");
+            case SettingsModel::RemoteError::Duplicate:
+                return tr("A remote with this server address and user name already exists.");
+            case SettingsModel::RemoteError::NotFound:
+                return tr("This remote does not exist any more.");
+            case SettingsModel::RemoteError::Busy:
+                return tr("The password of this remote is being read from the keychain. Please try again in a moment.");
+        }
+        return {};
+    }
+
+    void SettingsController::remotesUpdated() {
+        QList<RemoteInfo> infos;
+        for (const auto &remote : Settings.remotes())
+            infos.append({QString::fromStdString(remote->id()), QString::fromStdString(remote->name()),
+                          QString::fromStdString(remote->serverPath()), QString::fromStdString(remote->username()),
+                          remote->rememberPassword()});
+        Remotes->setRemotes(std::move(infos), activeRemoteId());
+        emit activeRemoteChanged();
+        emit remotesChanged();
+    }
+
+    QString SettingsController::addRemote(const QString &name, const QString &serverPath, const QString &username,
+                                          const QString &password, bool rememberPassword) {
+        const auto keychainWasAvailable = keychainAvailable();
+        const auto result = Settings.addRemote(name.toStdString(), serverPath.toStdString(), username.toStdString(),
+                                               password.toStdString(), rememberPassword);
+        if (keychainWasAvailable != keychainAvailable())
+            emit keychainAvailableChanged();
+        if (!result.ok())
+            return remoteErrorText(result.Error);
+        remotesUpdated();
+        return {};
+    }
+
+    QString SettingsController::updateRemote(const QString &id, const QString &name, const QString &serverPath,
+                                             const QString &username, const QString &password, bool passwordEdited,
+                                             bool rememberPassword) {
+        const auto keychainWasAvailable = keychainAvailable();
+        const auto result = Settings.updateRemote(id.toStdString(), name.toStdString(), serverPath.toStdString(),
+                                                  username.toStdString(), password.toStdString(), passwordEdited,
+                                                  rememberPassword);
+        if (keychainWasAvailable != keychainAvailable())
+            emit keychainAvailableChanged();
+        if (!result.ok())
+            return remoteErrorText(result.Error);
+        remotesUpdated();
+        return {};
+    }
+
+    QString SettingsController::removeRemote(const QString &id) {
+        const auto keychainWasAvailable = keychainAvailable();
+        const auto result = Settings.removeRemote(id.toStdString());
+        if (keychainWasAvailable != keychainAvailable())
+            emit keychainAvailableChanged();
+        if (!result.ok())
+            return remoteErrorText(result.Error);
+        remotesUpdated();
+        return {};
+    }
+
+    bool SettingsController::setActiveRemote(const QString &id) {
+        if (id == activeRemoteId())
+            return Settings.findRemote(id.toStdString()) != nullptr;
+        if (!Settings.setActiveRemote(id.toStdString()))
+            return false;
+        remotesUpdated();
+        return true;
+    }
+
+    bool SettingsController::hasRemote(const QString &id) const {
+        return Settings.findRemote(id.toStdString()) != nullptr;
+    }
+
+    QString SettingsController::remoteIdForServer(const QString &serverAddress) const {
+        const auto key = serverKey(serverAddress);
+        QString found;
+        for (const auto &remote : Settings.remotes()) {
+            if (serverKey(QString::fromStdString(remote->serverPath())) != key)
+                continue;
+            const auto id = QString::fromStdString(remote->id());
+            if (id == activeRemoteId())
+                return id;
+            if (found.isEmpty())
+                found = id;
+        }
+        return found;
+    }
+
+    QString SettingsController::serverPath() const {
+        return QString::fromStdString(const_cast<SettingsModel &>(Settings).serverPath());
     }
 
     QString SettingsController::username() const {
         return QString::fromStdString(const_cast<SettingsModel &>(Settings).username());
     }
 
-    void SettingsController::setUsername(const QString &username) {
-        if (username == this->username())
-            return;
-        Settings.setUsername(username.toStdString());
-        emit usernameChanged();
-    }
-
     QString SettingsController::password() const {
-        // The first access loads the password from the keychain (lazily, see SettingsModel::password()). QML is
+        // The first access loads the password from the keychain (lazily, see RemoteSettings::password()). QML is
         // notified afterwards, because that access can also change the keychain availability.
         auto &model = const_cast<SettingsModel &>(Settings);
         const auto wasLoaded = model.passwordLoaded();
         const auto wasAvailable = model.keychainAvailable();
         const auto result = QString::fromStdString(model.password());
         // A re-entrant call during the keychain read returns early (still loading); only the call that finished the
-        // load notifies, so QML never sees the temporary empty value as the password.
+        // load notifies.
         if (!wasLoaded && model.passwordLoaded()) {
             auto *self = const_cast<SettingsController *>(this);
-            emit self->passwordChanged();
             if (wasAvailable != model.keychainAvailable())
                 emit self->keychainAvailableChanged();
         }
         return result;
     }
 
-    void SettingsController::setPassword(const QString &password) {
-        if (password == this->password())
-            return;
-        Settings.setPassword(password.toStdString());
-        emit passwordChanged();
+    bool SettingsController::autoConnect() const {
+        return const_cast<SettingsModel &>(Settings).autoConnect();
     }
 
-    bool SettingsController::rememberPassword() const {
-        return const_cast<SettingsModel &>(Settings).rememberPassword();
-    }
-
-    void SettingsController::setRememberPassword(bool rememberPassword) {
-        if (rememberPassword == this->rememberPassword())
+    void SettingsController::setAutoConnect(bool autoConnect) {
+        if (autoConnect == this->autoConnect())
             return;
-        Settings.setRememberPassword(rememberPassword);
-        emit rememberPasswordChanged();
+        Settings.setAutoConnect(autoConnect);
+        emit autoConnectChanged();
     }
 
     bool SettingsController::passwordLoading() const {
         return Settings.passwordLoading();
+    }
+
+    bool SettingsController::passwordLoaded() const {
+        return Settings.passwordLoaded();
     }
 
     bool SettingsController::keychainAvailable() const {

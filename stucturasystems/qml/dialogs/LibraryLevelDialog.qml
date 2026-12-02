@@ -1,11 +1,10 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
 // Sets the level of a local library by hand. The level is stored in .structurasystems/workspace.json of the opened folder.
-Dialog {
+AppDialog {
     id: dialog
 
     property string path
@@ -18,9 +17,6 @@ Dialog {
         open()
     }
 
-    parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
-    modal: true
     title: qsTr("Set library level")
     width: 460
 
@@ -28,19 +24,21 @@ Dialog {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 10
+        spacing: Theme.spacingM
 
         Label {
             Layout.fillWidth: true
             text: dialog.path
             elide: Text.ElideMiddle
-            font.weight: Font.Medium
-            color: Theme.textPrimary
+            font: Theme.typeTitleSmall
+            color: Theme.textOnSurface
         }
         Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            color: Theme.textSecondary
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodyMedium
+            color: Theme.textOnSurfaceVariant
             text: qsTr("A document sees the libraries of the same or a lower level. Level 0 is the standard library, "
                        + "the open document is always on top. Libraries that import other libraries should have a higher level than these.")
         }
@@ -48,7 +46,7 @@ Dialog {
             Layout.fillWidth: true
             Label {
                 text: qsTr("Level")
-                color: Theme.textPrimary
+                color: Theme.textOnSurface
             }
             SpinBox {
                 id: level
@@ -61,14 +59,12 @@ Dialog {
     }
 
     footer: DialogFooter {
-        Button {
+        TextButton {
             text: qsTr("Cancel")
-            flat: true
             onClicked: dialog.reject()
         }
-        Button {
+        TextButton {
             text: qsTr("Set level")
-            highlighted: true
             onClicked: dialog.accept()
         }
     }

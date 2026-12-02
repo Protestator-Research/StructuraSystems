@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
@@ -40,60 +39,58 @@ Pane {
     visible: implicitHeight > 0
     clip: true
     padding: 0
-    leftPadding: 16
-    rightPadding: 12
+    leftPadding: Theme.spacingL
+    rightPadding: Theme.spacingM
     background: Rectangle {
-        color: Qt.alpha(Theme.warning, Theme.dark ? 0.16 : 0.12)
+        color: Theme.warningContainer
 
         Rectangle {
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             anchors.right: parent.right
             height: 1
-            color: Qt.alpha(Theme.warning, 0.5)
+            color: Theme.outlineVariant
         }
     }
 
     Behavior on implicitHeight {
-        NumberAnimation { duration: Theme.animationDuration; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Theme.durationShort4; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingStandard }
     }
 
     contentItem: RowLayout {
-        spacing: 12
+        spacing: Theme.spacingM
 
         Icon {
-            size: 22
+            color: Theme.textOnWarningContainer
             source: Theme.iconHistory
         }
         Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodyMedium
             maximumLineCount: 2
             elide: Text.ElideRight
-            color: Theme.textPrimary
+            color: Theme.textOnWarningContainer
             text: banner.dateText.length > 0
                   ? qsTr("Viewing commit %1 from %2 — read-only").arg(banner.commitId.substring(0, 8)).arg(banner.dateText)
                   : qsTr("Viewing commit %1 — read-only").arg(banner.commitId.substring(0, 8))
         }
-        Button {
+        TonalButton {
             text: banner.narrow ? qsTr("New branch") : qsTr("New branch from here")
-            flat: true
-            enabled: !banner.busy && AppController.connected
+            enabled: !banner.busy && AppController.currentDocumentReachable
             icon.source: Theme.iconBranch
-            icon.color: "transparent"
-            icon.width: 18
-            icon.height: 18
+            icon.width: Theme.iconSizeSmall
+            icon.height: Theme.iconSizeSmall
             onClicked: banner.newBranchRequested()
         }
-        Button {
+        FilledButton {
             text: banner.narrow ? qsTr("Back to head")
                                 : banner.branchName.length > 0 ? qsTr("Back to %1 head").arg(banner.branchName) : qsTr("Back to branch head")
-            highlighted: true
             enabled: !banner.busy
             icon.source: Theme.iconBack
-            icon.color: "transparent"
-            icon.width: 18
-            icon.height: 18
+            icon.width: Theme.iconSizeSmall
+            icon.height: Theme.iconSizeSmall
             onClicked: banner.returnRequested()
         }
     }

@@ -36,7 +36,7 @@ FocusScope {
             Layout.fillWidth: true
             Layout.preferredHeight: 2
             visible: pane.split
-            color: pane.active ? Theme.accent : "transparent"
+            color: pane.active ? Theme.primary : "transparent"
         }
 
         DetachedBanner {

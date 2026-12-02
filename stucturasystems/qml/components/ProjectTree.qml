@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
@@ -63,7 +62,31 @@ TreeView {
     columnWidthProvider: () => tree.width
     ScrollBar.vertical: ScrollBar { }
 
+    // The focus ring is for the keyboard only: a mouse or touch press hides it until the next key or Tab.
+    property bool keyboardFocus: false
+    Keys.onPressed: keyboardFocus = true
+    TapHandler {
+        acceptedButtons: Qt.AllButtons
+        onPressedChanged: if (pressed) tree.keyboardFocus = false
+    }
+    onActiveFocusChanged: {
+        if (activeFocus)
+            keyboardFocus = true
+        // Keyboard focus is always visible: without a current row the first one becomes current.
+        if (activeFocus && !selectionModel.currentIndex.valid && rows > 0)
+            selectionModel.setCurrentIndex(index(0, 0), ItemSelectionModel.ClearAndSelect)
+    }
+
     Keys.onDeletePressed: _deleteCurrent()
+    // TreeView consumes Tab itself, which would trap the keyboard focus in the tree.
+    Keys.onTabPressed: event => {
+        nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+        event.accepted = true
+    }
+    Keys.onBacktabPressed: event => {
+        nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
+        event.accepted = true
+    }
     Keys.onReturnPressed: if (selectionModel.currentIndex.valid) _activate(rowAtIndex(selectionModel.currentIndex))
     Keys.onEnterPressed: if (selectionModel.currentIndex.valid) _activate(rowAtIndex(selectionModel.currentIndex))
     // Up/Down and Left/Right (collapse/expand) come from the built-in key navigation of the TreeView.
@@ -81,7 +104,7 @@ TreeView {
     }
 
     // Context menu of a project: library settings. The level of the library comes from AppController.libraries.
-    Menu {
+    AppMenu {
         id: contextMenu
 
         property string path
@@ -119,7 +142,7 @@ TreeView {
                                             : AppController.libraries.useAsLibrary(contextMenu.path)
         }
         MenuItem {
-            text: qsTr("Set level...")
+            text: qsTr("Set level…")
             onTriggered: tree.levelRequested(contextMenu.path, contextMenu.level)
         }
         MenuSeparator { visible: contextMenu.packages.length > 0; height: visible ? implicitHeight : 0 }
@@ -152,14 +175,21 @@ TreeView {
         required property string path
         required property int libraryLevel
 
-        implicitHeight: isFolder ? 36 : 52
+        implicitHeight: isFolder ? 56 : 72
+        // leftMargin, not leftPadding: the style adds the depth indentation and the room for the expand arrow to it.
+        leftMargin: Theme.spacingL
+        rightMargin: Theme.spacingL
+        // The style does not turn rightMargin into padding: without this the content runs to the edge.
+        rightPadding: Theme.spacingL
+        background: ListItemBackground { focused: tree.activeFocus && tree.keyboardFocus && node.highlighted }
         hoverEnabled: true
-        indentation: 16
+        indentation: Theme.spacingL
         highlighted: tree.selectionModel.currentIndex.valid && tree.rowAtIndex(tree.selectionModel.currentIndex) === node.row
 
         onClicked: {
             tree.selectionModel.setCurrentIndex(tree.index(node.row, 0), ItemSelectionModel.ClearAndSelect)
             tree.forceActiveFocus()
+            tree.keyboardFocus = false
         }
         onDoubleClicked: tree._activate(node.row)
 
@@ -174,12 +204,12 @@ TreeView {
 
         ToolTip.visible: hovered && !isFolder && description.length > 0
         ToolTip.text: description
-        ToolTip.delay: 800
+        ToolTip.delay: Theme.tooltipDelay
 
         contentItem: RowLayout {
-            spacing: 12
+            spacing: Theme.spacingL
             Icon {
-                size: node.isFolder ? 20 : 24
+                color: node.highlighted ? Theme.textOnSecondaryContainer : Theme.textOnSurfaceVariant
                 source: node.isFolder ? Theme.iconFolder : Theme.iconProject
             }
             ColumnLayout {
@@ -189,36 +219,24 @@ TreeView {
                     Layout.fillWidth: true
                     text: node.name
                     elide: Text.ElideRight
-                    font.weight: Font.Medium
-                    color: Theme.textPrimary
+                    font: Theme.typeBodyLarge
+                    color: node.highlighted ? Theme.textOnSecondaryContainer : Theme.textOnSurface
                 }
                 Label {
                     Layout.fillWidth: true
                     visible: !node.isFolder
                     text: node.description.length > 0 ? node.description : qsTr("No description")
                     elide: Text.ElideRight
-                    font.pixelSize: 12
-                    color: Theme.textSecondary
+                    font: Theme.typeBodyMedium
+                    color: node.highlighted ? Theme.textOnSecondaryContainer : Theme.textOnSurfaceVariant
                 }
             }
-            Rectangle {
+            Chip {
                 // Shows that the file is a library and on which level.
                 visible: node.libraryLevel >= 0
-                implicitWidth: levelLabel.implicitWidth + 14
-                implicitHeight: 20
-                radius: height / 2
-                color: Qt.alpha(Theme.accent, Theme.dark ? 0.22 : 0.14)
-                border.width: 1
-                border.color: Qt.alpha(Theme.accent, 0.45)
-
-                Label {
-                    id: levelLabel
-                    anchors.centerIn: parent
-                    text: qsTr("Library %1").arg(node.libraryLevel)
-                    font.pixelSize: 11
-                    font.weight: Font.Medium
-                    color: Theme.accent
-                }
+                text: qsTr("Library %1").arg(node.libraryLevel)
+                containerColor: Theme.primaryContainer
+                contentColor: Theme.textOnPrimaryContainer
             }
             IconToolButton {
                 // Only for projects that are open, so that nothing is deleted by accident.

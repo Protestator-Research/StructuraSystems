@@ -49,8 +49,10 @@ set(SOURCES
         src/Models/Parser/Markdown/CommonmarkParser/utf8.c
         src/Models/Parser/Markdown/CommonmarkParser/utf8.h
         src/Models/Parser/Markdown/CommonmarkParser/xml.c
-        resources/Resources.qrc
+        icons/Symbols.qrc
+        fonts/Fonts.qrc
         ../packaging/icons/appicon.qrc
+        docs/Docs.qrc
         src/Models/Libraries/CodeScanner.cpp
         src/Models/Libraries/CodeScanner.h
         src/Models/Libraries/DocumentMerge.cpp
@@ -63,6 +65,9 @@ set(SOURCES
         src/Models/Libraries/RemoteLibraries.h
         src/Models/Libraries/WorkspaceConfig.cpp
         src/Models/Libraries/WorkspaceConfig.h
+        src/Models/RemoteSettings.cpp
+        src/Models/RemoteSettings.h
+        src/Models/ServerKey.h
         src/Models/SettingsModel.cpp
         src/Models/SettingsModel.h
         src/Models/SettingsMigration.cpp
@@ -99,14 +104,30 @@ qt_add_qml_module(StructuraSystems
         QML_FILES
             qml/Main.qml
             qml/Theme.qml
+            qml/components/ActionCard.qml
+            qml/components/AppDialog.qml
+            qml/components/AppToolTip.qml
+            qml/components/TooltipLabel.qml
+            qml/components/TooltipSurface.qml
+            qml/components/AppMenu.qml
             qml/components/BranchChip.qml
+            qml/components/ButtonBase.qml
+            qml/components/Chip.qml
+            qml/components/FocusRing.qml
             qml/components/ContinuedPackagesChip.qml
             qml/components/DialogFooter.qml
             qml/components/Icon.qml
             qml/components/IconToolButton.qml
             qml/components/EmptyState.qml
+            qml/components/ExtendedFab.qml
+            qml/components/FilterField.qml
+            qml/components/FilledButton.qml
+            qml/components/StateLayer.qml
+            qml/components/TextButton.qml
+            qml/components/TonalButton.qml
             qml/components/InsertDivider.qml
             qml/components/LanguageChip.qml
+            qml/components/ListItemBackground.qml
             qml/components/LibrarySettings.qml
             qml/components/LineNumberGutter.qml
             qml/components/LanguageMenu.qml
@@ -116,6 +137,8 @@ qt_add_qml_module(StructuraSystems
             qml/components/ConfirmDeleteDialog.qml
             qml/components/ProjectList.qml
             qml/components/ProjectTree.qml
+            qml/components/RemoteChip.qml
+            qml/components/RemoteSettingsList.qml
             qml/components/SegmentedControl.qml
             qml/components/Snackbar.qml
             qml/views/DetachedBanner.qml
@@ -128,6 +151,7 @@ qt_add_qml_module(StructuraSystems
             qml/views/OnlinePane.qml
             qml/views/OutlinePanel.qml
             qml/views/ProblemsSheet.qml
+            qml/views/StartPage.qml
             qml/views/StatusBar.qml
             qml/dialogs/AboutDialog.qml
             qml/dialogs/AddUsageDialog.qml
@@ -140,6 +164,7 @@ qt_add_qml_module(StructuraSystems
             qml/dialogs/NewBranchDialog.qml
             qml/dialogs/NewProjectDialog.qml
             qml/dialogs/QuitDialog.qml
+            qml/dialogs/RemoteDialog.qml
             qml/dialogs/SettingsDialog.qml
         SOURCES
             src/ViewModels/SysMLHighlighter.cpp
@@ -156,6 +181,8 @@ qt_add_qml_module(StructuraSystems
             src/ViewModels/AppController.h
             src/ViewModels/BranchListModel.cpp
             src/ViewModels/BranchListModel.h
+            src/ViewModels/RecentProjectsModel.cpp
+            src/ViewModels/RecentProjectsModel.h
             src/ViewModels/CommitHistoryModel.cpp
             src/ViewModels/CommitHistoryModel.h
             src/ViewModels/DigitalTwinProjectModel.cpp
@@ -176,6 +203,8 @@ qt_add_qml_module(StructuraSystems
             src/ViewModels/LibraryWarmUpStatus.h
             src/ViewModels/LocalProjectTreeModel.cpp
             src/ViewModels/LocalProjectTreeModel.h
+            src/ViewModels/RemoteListModel.cpp
+            src/ViewModels/RemoteListModel.h
             src/ViewModels/SettingsController.cpp
             src/ViewModels/SettingsController.h
             src/Models/ItemModels/ProjectItemModel.cpp

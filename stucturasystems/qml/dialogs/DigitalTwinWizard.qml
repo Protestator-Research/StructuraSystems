@@ -2,13 +2,12 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
 // Two step wizard: name and summary. The digital twin references the current commit of the open online project,
 // as defined by the TwinRequest of the server API.
-Dialog {
+AppDialog {
     id: wizard
 
     readonly property var document: AppController.currentDocument
@@ -24,16 +23,13 @@ Dialog {
         nameField.forceActiveFocus()
     }
 
-    parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
-    modal: true
     title: qsTr("Create digital twin")
     width: 560
     height: 380
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 14
+        spacing: Theme.spacingL
 
         // ---------------------------------------------------------------- stepper
         RowLayout {
@@ -51,37 +47,36 @@ Dialog {
                     readonly property bool reached: wizard.step >= index
 
                     Layout.fillWidth: index < wizard.stepTitles.length - 1
-                    spacing: 8
+                    spacing: Theme.spacingS
 
                     Rectangle {
                         implicitWidth: 26
                         implicitHeight: 26
-                        radius: 13
-                        color: stepItem.reached ? Theme.accent : "transparent"
+                        radius: height / 2
+                        color: stepItem.reached ? Theme.primary : "transparent"
                         border.width: 1
-                        border.color: stepItem.reached ? Theme.accent : Theme.outline
-                        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        border.color: stepItem.reached ? Theme.primary : Theme.outline
+                        Behavior on color { ColorAnimation { duration: Theme.durationShort3; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingStandard } }
 
                         Label {
                             anchors.centerIn: parent
                             text: stepItem.index + 1
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                            color: stepItem.reached ? (Theme.dark ? "#00363a" : "white") : Theme.textSecondary
+                            font: Theme.typeLabelMedium
+                            color: stepItem.reached ? Theme.textOnPrimary : Theme.textOnSurfaceVariant
                         }
                     }
                     Label {
                         text: stepItem.modelData
-                        font.weight: wizard.step === stepItem.index ? Font.DemiBold : Font.Normal
-                        color: wizard.step === stepItem.index ? Theme.textPrimary : Theme.textSecondary
+                        font: wizard.step === stepItem.index ? Theme.typeTitleSmall : Theme.typeBodyMedium
+                        color: wizard.step === stepItem.index ? Theme.textOnSurface : Theme.textOnSurfaceVariant
                     }
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.leftMargin: 6
-                        Layout.rightMargin: 10
+                        Layout.leftMargin: Theme.spacingS
+                        Layout.rightMargin: Theme.spacingM
                         Layout.preferredHeight: 1
                         visible: stepItem.index < wizard.stepTitles.length - 1
-                        color: wizard.step > stepItem.index ? Theme.accent : Theme.outline
+                        color: wizard.step > stepItem.index ? Theme.primary : Theme.outlineVariant
                     }
                 }
             }
@@ -94,12 +89,14 @@ Dialog {
             currentIndex: wizard.step
 
             ColumnLayout {
-                spacing: 10
+                spacing: Theme.spacingM
 
                 Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    color: Theme.textSecondary
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: Theme.lineHeightBodyMedium
+                    color: Theme.textOnSurfaceVariant
                     text: qsTr("Give the digital twin a name. It is created from the current commit of the open online project.")
                 }
                 TextField {
@@ -107,35 +104,39 @@ Dialog {
                     Layout.fillWidth: true
                     placeholderText: qsTr("Name of the digital twin")
                     selectByMouse: true
+                    selectionColor: Theme.primary
+                    selectedTextColor: Theme.textOnPrimary
                     onAccepted: if (wizard.canAdvance) wizard.step = 1
                 }
                 Item { Layout.fillHeight: true }
             }
 
             ColumnLayout {
-                spacing: 12
+                spacing: Theme.spacingM
 
                 Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    color: Theme.textSecondary
+                    lineHeightMode: Text.FixedHeight
+                    lineHeight: Theme.lineHeightBodyMedium
+                    color: Theme.textOnSurfaceVariant
                     text: qsTr("Check your input. The digital twin is created on the server when you continue.")
                 }
                 GridLayout {
                     Layout.fillWidth: true
                     columns: 2
-                    columnSpacing: 16
-                    rowSpacing: 8
+                    columnSpacing: Theme.spacingL
+                    rowSpacing: Theme.spacingS
 
-                    Label { text: qsTr("Name"); color: Theme.textSecondary }
-                    Label { Layout.fillWidth: true; text: nameField.text.trim(); font.weight: Font.Medium; elide: Text.ElideRight }
-                    Label { text: qsTr("Project"); color: Theme.textSecondary }
+                    Label { text: qsTr("Name"); color: Theme.textOnSurfaceVariant }
+                    Label { Layout.fillWidth: true; text: nameField.text.trim(); font: Theme.typeTitleSmall; elide: Text.ElideRight }
+                    Label { text: qsTr("Project"); color: Theme.textOnSurfaceVariant }
                     Label { Layout.fillWidth: true; text: wizard.document ? wizard.document.title : ""; elide: Text.ElideRight }
-                    Label { text: qsTr("Commit"); color: Theme.textSecondary }
+                    Label { text: qsTr("Commit"); color: Theme.textOnSurfaceVariant }
                     Label {
                         Layout.fillWidth: true
                         text: wizard.document ? wizard.document.commitId : ""
-                        font.family: "monospace"
+                        font: Theme.typeCode
                         elide: Text.ElideMiddle
                     }
                 }
@@ -147,44 +148,26 @@ Dialog {
     footer: DialogFooter {
         spread: true
 
-        Button {
+        TextButton {
             text: qsTr("Cancel")
-            flat: true
             onClicked: wizard.reject()
         }
         Item { Layout.fillWidth: true }
-        Button {
+        TextButton {
             text: qsTr("Back")
-            flat: true
             visible: wizard.step > 0
-            icon.source: Theme.iconBack
-            icon.color: "transparent"
-            icon.width: 18
-            icon.height: 18
             onClicked: wizard.step -= 1
         }
-        Button {
+        TextButton {
             text: qsTr("Next")
-            highlighted: true
-            flat: false
             visible: wizard.step < wizard.lastStep
             enabled: wizard.canAdvance
-            icon.source: Theme.iconForward
-            icon.color: "transparent"
-            icon.width: 18
-            icon.height: 18
             onClicked: wizard.step += 1
         }
-        Button {
+        TextButton {
             text: qsTr("Create")
-            highlighted: true
-            flat: false
             visible: wizard.step === wizard.lastStep
             enabled: wizard.canAdvance && !AppController.busy
-            icon.source: Theme.iconTwin
-            icon.color: "transparent"
-            icon.width: 18
-            icon.height: 18
             onClicked: wizard.accept()
         }
     }

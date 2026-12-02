@@ -13,7 +13,7 @@ Pane {
     signal newProjectRequested()
 
     padding: 0
-    Material.background: Theme.panel
+    Material.background: Theme.surfaceContainerLow
 
     ColumnLayout {
         anchors.fill: parent
@@ -21,20 +21,19 @@ Pane {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 16
-            Layout.rightMargin: 6
-            Layout.topMargin: 6
+            Layout.leftMargin: Theme.spacingL
+            Layout.rightMargin: Theme.spacingS
+            Layout.topMargin: Theme.spacingS
             spacing: 0
 
             Label {
                 Layout.fillWidth: true
                 text: qsTr("Explorer")
-                font.pixelSize: 18
-                font.weight: Font.Medium
-                color: Theme.textPrimary
+                font: Theme.typeTitleLarge
+                color: Theme.textOnSurface
             }
             IconToolButton {
-                iconSource: Theme.iconFolder
+                iconSource: Theme.iconOpenFolder
                 tip: qsTr("Open folder (Ctrl+O)")
                 onClicked: pane.openFolderRequested()
             }
@@ -50,29 +49,19 @@ Pane {
             }
         }
 
-        TextField {
+        FilterField {
             id: search
 
             Layout.fillWidth: true
-            Layout.margins: 12
-            Layout.topMargin: 6
-            Layout.bottomMargin: 6
+            Layout.margins: Theme.spacingM
+            Layout.topMargin: Theme.spacingS
+            Layout.bottomMargin: Theme.spacingS
             placeholderText: qsTr("Filter projects")
-            leftPadding: 34
             visible: AppController.localProjects.count > 0
             onTextChanged: AppController.localProjectTree.filterText = text
-            Accessible.name: qsTr("Filter projects")
-            selectByMouse: true
             Keys.onDownPressed: list.focusFirst()
-            Keys.onEscapePressed: text = ""
             onAccepted: list.focusFirst()
 
-            Icon {
-                x: 10
-                anchors.verticalCenter: parent.verticalCenter
-                size: 16
-                source: Theme.iconSearch
-            }
         }
 
         Item {
@@ -92,28 +81,24 @@ Pane {
                 anchors.centerIn: parent
                 visible: list.allFilteredOut
                 text: qsTr("No matching projects")
-                color: Theme.textSecondary
+                color: Theme.textOnSurfaceVariant
             }
 
             EmptyState {
                 anchors.fill: parent
                 visible: AppController.localProjects.count === 0
                 iconSource: Theme.iconFolder
-                iconSize: 56
                 title: qsTr("No projects yet")
                 text: qsTr("Open a folder with .md, .sysml or .kerml files, or create a new project.")
 
-                Button {
+                FilledButton {
                     text: qsTr("Open folder")
-                    icon.source: Theme.iconFolder
-                    icon.color: "transparent"
+                    icon.source: Theme.iconOpenFolder
                     onClicked: pane.openFolderRequested()
                 }
-                Button {
+                TonalButton {
                     text: qsTr("New project")
-                    flat: true
                     icon.source: Theme.iconNewProject
-                    icon.color: "transparent"
                     onClicked: pane.newProjectRequested()
                 }
             }

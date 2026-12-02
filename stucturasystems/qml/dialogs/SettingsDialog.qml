@@ -1,12 +1,11 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import StructuraSystems
 
-// Application settings: working directory, server connection, libraries and appearance.
-Dialog {
+// Application settings: working directory, remotes (server connections), libraries and appearance.
+AppDialog {
     id: dialog
 
     readonly property var settings: AppController.settings
@@ -14,20 +13,11 @@ Dialog {
     /** Forwarded from the libraries page; the dialogs for them are in Main.qml. */
     signal addUsageRequested()
     signal removeUsageRequested(string usageId, string usedProjectName)
-    // The password is loaded lazily from the keychain; do not replace what the user typed meanwhile.
-    property bool passwordEdited: false
+    /** Forwarded from the remotes list; the dialogs for them are in Main.qml. Remotes are stored at once, not with Save. */
+    signal addRemoteRequested()
+    signal editRemoteRequested(string remoteId)
+    signal removeRemoteRequested(string remoteId, string name)
 
-    Connections {
-        target: dialog.settings
-        function onPasswordChanged() {
-            if (!dialog.passwordEdited)
-                password.text = dialog.settings.password
-        }
-    }
-
-    parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
-    modal: true
     title: qsTr("Settings")
     width: 520
     // Never taller than the window; the content scrolls.
@@ -35,11 +25,7 @@ Dialog {
 
     onAboutToShow: {
         directory.text = settings.workingDirectory
-        server.text = settings.serverPath
-        username.text = settings.username
-        passwordEdited = false
-        password.text = settings.password
-        rememberPassword.checked = settings.rememberPassword
+        autoConnect.checked = settings.autoConnect
         theme.currentIndex = settings.themeMode
         startView.currentIndex = settings.startView
         libraries.refresh()
@@ -60,20 +46,19 @@ Dialog {
         property url iconSource
 
         Layout.fillWidth: true
-        Layout.topMargin: 4
-        spacing: 8
+        Layout.topMargin: Theme.spacingXs
+        spacing: Theme.spacingS
 
-        Icon { size: 20; source: parent.iconSource }
+        Icon { source: parent.iconSource }
         Label {
             id: label
-            font.pixelSize: 15
-            font.weight: Font.Medium
-            color: Theme.textPrimary
+            font: Theme.typeTitleMedium
+            color: Theme.textOnSurface
         }
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: Theme.outline
+            color: Theme.outlineVariant
         }
     }
 
@@ -88,9 +73,8 @@ Dialog {
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
         ColumnLayout {
-            // Reserve a gutter for the vertical bar: it lies on top of the right edge of the view and takes every click there, so the content must end before it. Only the layout is narrowed; contentWidth stays at the full width because a narrower contentWidth would enable horizontal dragging.
-            width: scroll.availableWidth - scroll.effectiveScrollBarWidth
-            spacing: 10
+            width: scroll.availableWidth
+            spacing: Theme.spacingM
 
             SectionHeader { text: qsTr("General"); iconSource: Theme.iconFolder }
             RowLayout {
@@ -100,10 +84,12 @@ Dialog {
                     Layout.fillWidth: true
                     placeholderText: qsTr("Working directory")
                     selectByMouse: true
+                    selectionColor: Theme.primary
+                    selectedTextColor: Theme.textOnPrimary
                 }
                 IconToolButton {
-                    iconSource: Theme.iconFolder
-                    tip: qsTr("Browse...")
+                    iconSource: Theme.iconOpenFolder
+                    tip: qsTr("Browse…")
                     onClicked: folderDialog.open()
                 }
             }
@@ -122,42 +108,24 @@ Dialog {
             }
 
             SectionHeader { text: qsTr("Connection"); iconSource: Theme.iconConnection }
-            TextField {
-                id: server
-                Layout.fillWidth: true
-                placeholderText: qsTr("Server address")
-                selectByMouse: true
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 10
-                TextField {
-                    id: username
-                    Layout.fillWidth: true
-                    placeholderText: qsTr("Username")
-                    selectByMouse: true
-                }
-                TextField {
-                    id: password
-                    Layout.fillWidth: true
-                    placeholderText: qsTr("Password")
-                    echoMode: TextInput.Password
-                    onTextEdited: dialog.passwordEdited = true
-                    selectByMouse: true
-                }
-            }
-            CheckBox {
-                id: rememberPassword
-                text: qsTr("Remember password")
-                enabled: dialog.settings.keychainAvailable
-            }
             Label {
                 Layout.fillWidth: true
-                visible: !dialog.settings.keychainAvailable
-                wrapMode: Text.WordWrap
-                text: qsTr("The system keychain is not available. The password cannot be stored securely and is only kept until the application is closed.")
-                font.pixelSize: 12
-                color: Theme.textSecondary
+                wrapMode: Text.Wrap
+                lineHeightMode: Text.FixedHeight
+                lineHeight: Theme.lineHeightBodySmall
+                font: Theme.typeBodySmall
+                color: Theme.textOnSurfaceVariant
+                text: qsTr("The remotes are the servers you can connect to. Changes to them are stored at once; the active one is chosen in the Online panel.")
+            }
+            RemoteSettingsList {
+                Layout.fillWidth: true
+                onAddRequested: dialog.addRemoteRequested()
+                onEditRequested: remoteId => dialog.editRemoteRequested(remoteId)
+                onRemoveRequested: (remoteId, name) => dialog.removeRemoteRequested(remoteId, name)
+            }
+            CheckBox {
+                id: autoConnect
+                text: qsTr("Connect automatically when Online is opened")
             }
 
             SectionHeader { text: qsTr("Libraries"); iconSource: Theme.iconProject }
@@ -168,7 +136,7 @@ Dialog {
                 Layout.fillWidth: true
             }
 
-            SectionHeader { text: qsTr("Appearance"); iconSource: Theme.iconTheme }
+            SectionHeader { text: qsTr("Appearance"); iconSource: Theme.iconDarkMode }
             SegmentedControl {
                 id: theme
                 model: [qsTr("System"), qsTr("Light"), qsTr("Dark")]
@@ -177,31 +145,24 @@ Dialog {
     }
 
     footer: DialogFooter {
-        Button {
+        TextButton {
             text: qsTr("Cancel")
-            flat: true
             onClicked: dialog.reject()
         }
-        Button {
+        TextButton {
             text: qsTr("Save")
-            highlighted: true
             enabled: !dialog.settings.passwordLoading
-            icon.source: Theme.iconSave
-            icon.color: "transparent"
-            icon.width: 18
-            icon.height: 18
             onClicked: dialog.accept()
         }
     }
 
     onAccepted: {
         settings.workingDirectory = directory.text.trim()
-        settings.serverPath = server.text.trim()
-        settings.username = username.text.trim()
-        settings.password = password.text
-        settings.rememberPassword = rememberPassword.checked
+        settings.autoConnect = autoConnect.checked
         settings.themeMode = theme.currentIndex
         settings.startView = startView.currentIndex
         settings.save()
+        // The connection settings may have been changed: a failed automatic connect may be tried again.
+        AppController.resetAutoConnectFailure()
     }
 }

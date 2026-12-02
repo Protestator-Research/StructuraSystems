@@ -1,17 +1,13 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import StructuraSystems
 
 // Shows the technical details of a message in selectable text.
-Dialog {
+AppDialog {
     id: dialog
 
     property string details
 
-    parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
-    modal: true
     title: qsTr("Details")
     width: Math.min(640, (Overlay.overlay ? Overlay.overlay.width : 640) - 48)
     height: Math.min(420, (Overlay.overlay ? Overlay.overlay.height : 420) - 48)
@@ -21,27 +17,26 @@ Dialog {
             id: text
             readOnly: true
             selectByMouse: true
+            selectionColor: Theme.primary
+            selectedTextColor: Theme.textOnPrimary
             wrapMode: TextEdit.Wrap
             text: dialog.details
-            font.family: Theme.monoFamily
-            font.pixelSize: 12
+            font: Theme.typeCodeSmall
             background: null
         }
     }
 
     footer: DialogFooter {
-        Button {
+        TextButton {
             text: qsTr("Copy")
-            flat: true
             onClicked: {
                 text.selectAll()
                 text.copy()
                 text.deselect()
             }
         }
-        Button {
+        TextButton {
             text: qsTr("Close")
-            highlighted: true
             onClicked: dialog.close()
         }
     }

@@ -10,6 +10,7 @@ This Software part will be further extended with additional features. Stay tuned
 
 The desktop app is a Qt Quick / Material Design application (light, dark or system theme).
 
+- **Start page**: shown while no project is open; quick actions (open folder or files, new project), the recent projects (folders, files and online projects) and a Quickstart document that is also reachable with Help in the navigation rail.
 - **Explorer**: projects of the working folder (`.md`, `.sysml`, `.kerml`, ...) with a live filter; double-click or Enter opens a project.
 - **Online**: connect to a SysML v2 server, browse, open, commit and create online projects; upload local projects.
 - **Digital twins**: wizard that creates a digital twin from selected elements of an online project.
@@ -27,7 +28,7 @@ The desktop app is a Qt Quick / Material Design application (light, dark or syst
 | F5 | Parse and check current document |
 | Ctrl+W | Close current document |
 | Ctrl+, | Settings |
-| Ctrl+Q | Quit |
+| Alt+F4 (Windows), Ctrl+Q (Linux, macOS) | Quit |
 | Ctrl+Enter / Esc | Apply / cancel editing of a card |
 
 ## Licensing
@@ -40,7 +41,6 @@ Dependencies are managed with [Conan 2](https://conan.io/); a C++20 compiler and
 
 ```
 git clone <repository-url> && cd StructuraSystems
-git submodule update --init            # icons, see "Icons" below
 conan install . --build missing -s build_type=Debug
 source build/Debug/generators/conanrun.sh   # Qt tools (qmlimportscanner, ...) need the Conan libraries
 cmake --preset conan-debug
@@ -52,6 +52,7 @@ Notes:
 - On Linux the recipe builds Qt (6.11) from source with `qtdeclarative` and `qtshadertools`, which the Qt Quick UI needs. **The first build takes a long time**; later builds use the Conan cache.
 - The generated environment (`source build/Debug/generators/conanrun.sh`) is required for configuring, building and running: the Qt host tools and the app are linked against shared Conan libraries (e.g. ICU).
 - The password is stored in the OS keychain via [QtKeychain](https://github.com/frankosterfeld/qtkeychain) (fetched by CMake at configure time, so the first configure needs network access). It uses the Credential Manager on Windows and the Keychain on macOS. **On Linux `libsecret-1-dev` (e.g. `sudo apt install libsecret-1-dev`) and D-Bus are required** (the Conan recipe builds Qt with `with_dbus`, which pulls in the D-Bus library), and a running Secret Service (GNOME Keyring, KWallet) at runtime.
+- File and folder dialogs are the system's own: always on Windows and macOS, on Linux through xdg-desktop-portal (needs `xdg-desktop-portal` and a backend for the desktop, which GNOME and KDE install by default). The application selects Qt's `xdgdesktopportal` platform theme itself and ignores `QT_QPA_PLATFORMTHEME`; start it with `-platformtheme <name>` to choose another theme. If no portal is running when the application starts, the built-in Qt Quick dialog is used.
 - The sources are compiled with `-Wall -Wextra -Wpedantic -Werror`.
 
 ## Run
@@ -91,7 +92,7 @@ Notes:
 - The first run builds Qt and other packages from source if the Artifactory has no binaries for the runner, which can take hours; uploading the packages once (option of the manual run) avoids that.
 - The installers are **not signed**: Windows shows a SmartScreen warning, macOS Gatekeeper blocks the downloaded app (open it with a right click once).
 - The Linux packages are built on Ubuntu 24.04 (glibc 2.39) and run on Ubuntu 24.04 / Debian 13 and newer, not on Debian 12.
-- The flaticon icons are part of every installer; the licensing question from "Icons" below is still open.
+- The installers contain the Material Symbols icons (Apache License 2.0) and the Roboto font (SIL Open Font License 1.1); both licence texts are installed with the third-party licences.
 
 ## Project structure
 
@@ -113,9 +114,11 @@ stucturasystems/
   qml/components/                  reusable controls (navigation rail, lists, dialog footer, ...)
   qml/views/                       explorer, online and twin panes, editor, element cards, problems sheet
   qml/dialogs/                     settings, new project, commit, wizard, quit, about, ...
-  resources/                       icons (git submodule)
+  fonts/                           Roboto (bundled font files)
+  icons/                           Material Symbols (SVG sources, rendered PNGs, Symbols.qrc)
+  resources/                       former icon set (git submodule, no longer needed for the build)
 ```
 
 ## Icons
 
-We are using the Icons of [flatart_icons](https://www.flaticon.com/de/autoren/flatart-icons) from flaticon.com. They make great art and please Support them. We are not allowed to share the Icons, thus we have them in an extra Resources Repository.
+The icons are [Material Symbols](https://fonts.google.com/icons) by Google (Outlined, Apache License 2.0, licence text in `stucturasystems/icons/symbols/LICENSE`). The SVG sources are in `stucturasystems/icons/symbols/svg`; `packaging/make_symbols.py` renders them to white 192 px PNGs in `stucturasystems/icons/symbols/png` and writes `stucturasystems/icons/Symbols.qrc` (needs `rsvg-convert`). The PNGs and the `.qrc` are part of the repository, so a normal build needs neither the script nor `rsvg-convert`. The icons are tinted at run time by `qml/components/Icon.qml` and Qt Quick Controls. The former flaticon icon set in the `resources` submodule is no longer needed for the build; `.gitmodules` and the CI checkout still reference it. The font is Roboto (SIL Open Font License 1.1), bundled from `stucturasystems/fonts`.
