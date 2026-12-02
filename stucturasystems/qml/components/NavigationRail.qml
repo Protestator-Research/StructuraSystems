@@ -11,6 +11,9 @@ Pane {
     /** Index of the selected destination: 0 explorer, 1 online, 2 digital twins. */
     property int currentIndex: 0
 
+    /** Whether the digital twins destination is shown; hidden in release builds. */
+    property bool twinsVisible: true
+
     signal destinationClicked(int index)
 
     implicitWidth: Theme.railWidth
@@ -41,6 +44,7 @@ Pane {
         }
         NavRailItem {
             Layout.fillWidth: true
+            visible: control.twinsVisible
             text: qsTr("Twins")
             iconSource: Theme.iconTwin
             selectedIconSource: Theme.iconTwinFilled

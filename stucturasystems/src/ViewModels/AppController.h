@@ -84,6 +84,8 @@ namespace StructuraSystems::Client {
         Q_PROPERTY(StructuraSystems::Client::LocalProjectTreeModel *localProjectTree READ localProjectTree CONSTANT)
         Q_PROPERTY(StructuraSystems::Client::ProjectItemModel *onlineProjects READ onlineProjects CONSTANT)
         Q_PROPERTY(StructuraSystems::Client::DigitalTwinProjectModel *digitalTwinProjects READ digitalTwinProjects CONSTANT)
+        /** Whether the digital twin destination is offered: only in debug builds, release builds hide it. */
+        Q_PROPERTY(bool digitalTwinsEnabled READ digitalTwinsEnabled CONSTANT)
         /** The recently opened folders, files and online projects, shown on the start page. */
         Q_PROPERTY(StructuraSystems::Client::RecentProjectsModel *recentProjects READ recentProjects CONSTANT)
         Q_PROPERTY(bool twinsLoading READ twinsLoading NOTIFY twinsLoadingChanged)
@@ -127,6 +129,7 @@ namespace StructuraSystems::Client {
         ~AppController() override;
 
         [[nodiscard]] bool connected() const;
+        [[nodiscard]] bool digitalTwinsEnabled() const;
         [[nodiscard]] bool currentDocumentReachable() const;
         [[nodiscard]] bool busy() const;
         [[nodiscard]] QString statusText() const;
@@ -172,7 +175,8 @@ namespace StructuraSystems::Client {
          */
         Q_INVOKABLE void openRecent(int row);
         /**
-         * Opens the built-in Quickstart (":/docs/Quickstart.md") as a read-only document in a tab; if it is open already, its
+         * Opens the built-in Quickstart (":/docs/Quickstart.md", or ":/docs/QuickstartRelease.md" without digital twins, i.e.
+         * in release builds) as a read-only document in a tab; if it is open already, its
          * tab is shown. The document is not a local project: it is not listed, not saved, not uploaded and not recorded as
          * a recent project.
          */

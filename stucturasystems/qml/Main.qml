@@ -251,6 +251,8 @@ ApplicationWindow {
     }
 
     function selectDestination(index) {
+        if (index === 2 && !AppController.digitalTwinsEnabled)
+            return
         if (destination === index && panelOpen) {
             panelOpen = false
         } else {
@@ -309,7 +311,7 @@ ApplicationWindow {
             x = windowState.x
             y = windowState.y
         }
-        destination = Math.max(0, Math.min(2, windowState.destination))
+        destination = Math.max(0, Math.min(AppController.digitalTwinsEnabled ? 2 : 1, windowState.destination))
         problemsSheet.bodyHeight = Math.max(problemsSheet.minBodyHeight,
                                             Math.min(problemsSheet.maxBodyHeight, windowState.problemsHeight))
         panelOpen = windowState.panelOpen && !compact
@@ -537,6 +539,7 @@ ApplicationWindow {
         NavigationRail {
             Layout.fillHeight: true
             currentIndex: root.destination
+            twinsVisible: AppController.digitalTwinsEnabled
             onDestinationClicked: index => root.selectDestination(index)
         }
 
