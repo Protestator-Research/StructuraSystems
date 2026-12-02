@@ -148,8 +148,11 @@ namespace StructuraSystems::Diagram {
                                       !element.declaredKeyword().has_value()) ||
                                      (element.kind() == ElementKind::ControlNode && !isImplicitControl(element))) &&
                                     (unnamed || element.declaredWithThen());
+            // "perform action action2; then perform action action3;" in a part (swim lane, table 9)
+            const bool perform = element.kind() == ElementKind::ActionPerformance && element.declaredWithThen() &&
+                                 !element.declaredKeyword().has_value();
             if (element.kind() != ElementKind::EventOccurrence && element.kind() != ElementKind::OccurrenceUsage &&
-                !temporal && !actionNode)
+                !temporal && !actionNode && !perform)
                 return std::nullopt;
             // the source: the nearest element before it that a succession can start at (as "then" in the text
             // continues from the last action / event declared before)
@@ -205,6 +208,10 @@ namespace StructuraSystems::Diagram {
 
     }
 
+    std::string SysMLCodeGenerator::reference(const SemanticModel &model, ElementId context, ElementId target) {
+        return referenceFrom(model, context, target);
+    }
+
     SysMLCodeGenerator::SysMLCodeGenerator(Options options) :
             GeneratorOptions(std::move(options)) {
     }
@@ -232,11 +239,14 @@ namespace StructuraSystems::Diagram {
 
     std::string SysMLCodeGenerator::generate(const SemanticModel &model) const {
         std::string out;
+        generateRelationshipsAfter(model, RootId, RootId, 0, out);
         for (const ElementId id: model.children(RootId)) {
             if (model.element(id).blankLineBefore() && !out.empty())
                 out += "\n";
             generateElement(model, id, 0, out);
             generateSuccessionsFrom(model, id, 0, out);
+            if (id != model.children(RootId).back())
+                generateRelationshipsAfter(model, RootId, id, 0, out);
         }
         generateOwnedRelationships(model, RootId, 0, out);
         return out;
@@ -341,12 +351,12 @@ namespace StructuraSystems::Diagram {
                                            objectiveOf(model, element.owner()) == id &&
                                            hasRelationshipFrom(model, RelationshipKind::Verify, element.owner());
         const bool includes = isUseCaseKind(element.kind()) && hasRelationshipFrom(model, RelationshipKind::Include, id);
-        // "frame concern;", "exhibit s;", "assert c;", "assume c;", "require c;"
+        // "frame concern;", "exhibit s;", "assert c;", "assume c;", "require c;", "event e;"
         const bool frames = std::any_of(model.relationships().begin(), model.relationships().end(), [&](const Relationship &relationship) {
             return relationship.Source == id &&
                    (relationship.Kind == RelationshipKind::Frame || relationship.Kind == RelationshipKind::Exhibit ||
                     relationship.Kind == RelationshipKind::Assert || relationship.Kind == RelationshipKind::Assume ||
-                    relationship.Kind == RelationshipKind::Require);
+                    relationship.Kind == RelationshipKind::Require || relationship.Kind == RelationshipKind::Event);
         });
         // if / while / loop / for and the else branch always have a body; "until c;" / "else ..." follow it
         const bool control = element.kind() == ElementKind::ActionUsage &&
@@ -385,6 +395,7 @@ namespace StructuraSystems::Diagram {
         }
 
         out += " {\n";
+        generateRelationshipsAfter(model, id, id, depth + 1, out);
         for (const ElementId child: element.ownedElements()) {
             if (child == elseBranch)
                 continue;
@@ -392,6 +403,8 @@ namespace StructuraSystems::Diagram {
                 out += "\n";
             generateElement(model, child, depth + 1, out);
             generateSuccessionsFrom(model, child, depth + 1, out);
+            if (child != element.ownedElements().back())
+                generateRelationshipsAfter(model, id, child, depth + 1, out);
         }
         const auto writeReferences = [&](RelationshipKind kind, ElementId source, ElementId context,
                                           const std::string &keyword, std::size_t level) {
@@ -415,7 +428,7 @@ namespace StructuraSystems::Diagram {
                 if (relationship.Source == id &&
                     (relationship.Kind == RelationshipKind::Frame || relationship.Kind == RelationshipKind::Exhibit ||
                      relationship.Kind == RelationshipKind::Assert || relationship.Kind == RelationshipKind::Assume ||
-                     relationship.Kind == RelationshipKind::Require))
+                     relationship.Kind == RelationshipKind::Require || relationship.Kind == RelationshipKind::Event))
                     // frame: as before; the others by the name seen from the namespace that holds both
                     out += indent(depth + 1) + sourceKeyword(relationship.Kind) + " " +
                            referenceFrom(model, relationship.Kind == RelationshipKind::Frame ? id
@@ -442,10 +455,26 @@ namespace StructuraSystems::Diagram {
 
     void SysMLCodeGenerator::generateOwnedRelationships(const SemanticModel &model, ElementId owner,
                                                         std::size_t depth, std::string &out) const {
+        // those written where they stood came with their member (generateRelationshipsAfter): the others
+        const auto &members = model.children(owner);
         for (const auto &relationship: model.relationships()) {
             if (!isOwnedByContext(model, relationship, owner))
                 continue;
+            // (after the last member: here, behind what follows the members)
+            if (relationship.After && (*relationship.After == owner ||
+                                       (!members.empty() && *relationship.After != members.back() &&
+                                        std::find(members.begin(), members.end(), *relationship.After) != members.end())))
+                continue;
             generateRelationship(model, relationship, owner, depth, out);
+        }
+    }
+
+    void SysMLCodeGenerator::generateRelationshipsAfter(const SemanticModel &model, ElementId owner, ElementId after,
+                                                        std::size_t depth, std::string &out) const {
+        // "connection c : C connect a to b;" between the members, where it was written (owner: at the beginning)
+        for (const auto &relationship: model.relationships()) {
+            if (relationship.After == after && isOwnedByContext(model, relationship, owner))
+                generateRelationship(model, relationship, owner, depth, out);
         }
     }
 
@@ -559,6 +588,7 @@ namespace StructuraSystems::Diagram {
                 case RelationshipKind::Assert:
                 case RelationshipKind::Assume:
                 case RelationshipKind::Require:
+                case RelationshipKind::Event:
                     break;
             }
         }

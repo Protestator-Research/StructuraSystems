@@ -14,6 +14,8 @@ Menu {
     property string target
     /** DiagramTypes.EdgeKind values */
     property var kinds: []
+    /** Draws the relationship (kind, source, target); set to ask first what else it changes. */
+    property var create: null
 
     /** An annotation onto an element with features: which of them the note is about is asked next. */
     signal annotationChosen(string source, string target)
@@ -34,6 +36,8 @@ Menu {
                 if (modelData === DiagramTypes.Annotation
                         && menu.controller.annotationTargets(menu.source, menu.target).length > 1)
                     menu.annotationChosen(menu.source, menu.target)
+                else if (menu.create)
+                    menu.create(modelData, menu.source, menu.target)
                 else
                     menu.controller.createEdge(modelData, menu.source, menu.target)
             }

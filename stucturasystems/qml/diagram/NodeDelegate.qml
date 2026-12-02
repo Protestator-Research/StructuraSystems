@@ -246,7 +246,8 @@ Item {
             if (mouse.button !== Qt.LeftButton || grip.owner.controller.arrowMode || grip.owner.derived)
                 return
             const entry = grip.owner.entryAt(grip.mapToItem(grip.owner, mouse.x, mouse.y))
-            grip.owner.canvas.editElement(entry.length > 0 ? entry : grip.owner.elementId)
+            grip.owner.canvas.editElement(entry.length > 0 ? entry : grip.owner.elementId,
+                                          entry.length > 0 ? grip.owner.elementId : "")
         }
     }
 

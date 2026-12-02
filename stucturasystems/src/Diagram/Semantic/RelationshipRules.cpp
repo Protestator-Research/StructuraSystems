@@ -68,8 +68,9 @@ namespace StructuraSystems::Diagram {
         const bool namespaceMember = childKind == ElementKind::Import || childKind == ElementKind::Alias;
         // filters and views on package level
         const bool packageMember = childKind == ElementKind::Filter || childKind == ElementKind::ViewUsage;
-        // items on package level too ("item marketSurvey;" as supplier of a dependency)
-        const bool item = childKind == ElementKind::ItemUsage;
+        // items on package level too ("item marketSurvey;" as supplier of a dependency), and event occurrences
+        // ("event occurrence event1;", the target of an event-edge, table 7)
+        const bool item = childKind == ElementKind::ItemUsage || childKind == ElementKind::EventOccurrence;
         // attributes and ports on package level too ("attribute mass : Mass;", "port fuel : FuelPort;", table 5 / 10)
         const bool feature = childKind == ElementKind::Attribute || childKind == ElementKind::PortUsage;
         if (ownerId == RootId) {
@@ -486,6 +487,20 @@ namespace StructuraSystems::Diagram {
                     return RuleResult::denied("Exhibit already exists");
                 return RuleResult::ok();
 
+            case RelationshipKind::Event:
+                // "event event1;" in a usage or definition (eventer): an occurrence declared elsewhere (event-edge, 8.2.3.9)
+                if (!(isUsageKind(sourceKind) || isDefinitionKind(sourceKind)))
+                    return RuleResult::denied("A usage or definition has an event");
+                if (targetKind != ElementKind::EventOccurrence && targetKind != ElementKind::OccurrenceUsage &&
+                    targetKind != ElementKind::PartUsage && targetKind != ElementKind::ItemUsage &&
+                    targetKind != ElementKind::ActionUsage && targetKind != ElementKind::StateUsage)
+                    return RuleResult::denied("An event is an occurrence (event occurrence, occurrence, part, item, action, state)");
+                if (source == target || model.isAncestor(source, target) || model.isAncestor(target, source))
+                    return RuleResult::denied("An event names an occurrence declared elsewhere (an owned one is 'event occurrence')");
+                if (relationshipExists(model, kind, source, target, false))
+                    return RuleResult::denied("Event already exists");
+                return RuleResult::ok();
+
             case RelationshipKind::Assert:
                 // "assert c;": a constraint declared elsewhere is asserted for the source (assert-edge)
                 if (targetKind != ElementKind::ConstraintUsage && targetKind != ElementKind::RequirementUsage)
@@ -575,7 +590,8 @@ namespace StructuraSystems::Diagram {
                                RelationshipKind::Transition, RelationshipKind::Satisfy, RelationshipKind::Verify,
                                RelationshipKind::Include, RelationshipKind::Message, RelationshipKind::Allocation,
                                RelationshipKind::Dependency, RelationshipKind::Frame, RelationshipKind::Exhibit,
-                               RelationshipKind::Assert, RelationshipKind::Assume, RelationshipKind::Require}) {
+                               RelationshipKind::Assert, RelationshipKind::Assume, RelationshipKind::Require,
+                               RelationshipKind::Event}) {
             if (canRelate(model, kind, source, target))
                 result.push_back(kind);
         }

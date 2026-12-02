@@ -513,7 +513,7 @@ TEST_CASE("Controller: definitions as nodes, ports on the border of their part, 
     CHECK_EQ(entryTexts(*controller.nodes()->find(model.children(RootId).at(1)), "enums"),
              QStringList({QString("off"), QString("running")}));
     CHECK_EQ(entryTexts(*controller.nodes()->find(model.children(RootId).at(2)), "ends"),
-             QStringList({QString("end supplier : FuelPort"), QString("end consumer : ~FuelPort")}));
+             QStringList({QString("supplier : FuelPort"), QString("consumer : ~FuelPort")}));
 
     const ElementId tank = model.children(RootId).at(3);
     const ElementId engine = model.children(RootId).at(4);
@@ -1441,6 +1441,9 @@ TEST_CASE("Controller: inherited features with ^, perform actions, exhibit state
                 return *controller.nodes()->find(child);
         return controller.nodes()->nodes().front();
     };
+    // the slides list the performed actions in the compartment (table 9 draws «perform» arrows by default)
+    controller.setNotationMode("performs", "compartment");
+    controller.syncNow();
     const DiagramNode &vehicle = node("Vehicle");
     CHECK_EQ(entryTexts(vehicle, "perform actions"), QStringList({QString("providePower")}));
     CHECK_EQ(entryTexts(vehicle, "exhibit states"), QStringList({QString("vehicleStates")}));
@@ -1448,7 +1451,11 @@ TEST_CASE("Controller: inherited features with ^, perform actions, exhibit state
 
     const DiagramNode &vehicleB = node("vehicle_b");
     CHECK_EQ(entryTexts(vehicleB, "attributes"), QStringList({QString("^velocity"), QString("redefines mass = 1500")}));
-    CHECK_EQ(entryTexts(vehicleB, "ports"), QStringList({QString("^fuelCmdPort")}));
+    // the inherited port on its border (table 9); listed as "^fuelCmdPort" with the ports as compartment (slide 28)
+    CHECK(entryTexts(vehicleB, "ports").isEmpty());
+    CHECK_EQ(std::count_if(controller.nodes()->nodes().begin(), controller.nodes()->nodes().end(),
+                           [](const DiagramNode &n) { return n.Kind == DiagramTypes::PortNode && n.Title.startsWith("fuelCmdPort"); }),
+             std::ptrdiff_t(2)); // on Vehicle and on vehicle_b
     CHECK_EQ(entryTexts(vehicleB, "perform actions"), QStringList({QString("^providePower")}));
     CHECK_EQ(entryTexts(vehicleB, "exhibit states"), QStringList({QString("^vehicleStates")}));
     CHECK_EQ(entryTexts(vehicleB, "assert constraints").size(), 1);
@@ -1461,6 +1468,10 @@ TEST_CASE("Controller: inherited features with ^, perform actions, exhibit state
     const DiagramNode &usage = node("vehicleStates");
     CHECK_EQ(entryTexts(usage, "state actions"),
              QStringList({QString("entry ^action1"), QString("do action2b :>> action2"), QString("exit ^action3")}));
+    // with the ports as compartment: "^fuelCmdPort" (slide 28)
+    controller.setNotation(QString::number(node("vehicle_b").Id), "ports", "compartment");
+    controller.syncNow();
+    CHECK_EQ(entryTexts(node("vehicle_b"), "ports"), QStringList({QString("^fuelCmdPort")}));
 }
 
 TEST_CASE("Controller: calc def parameters with return, calc usage with bound values (slides 79, 80)") {
@@ -1708,7 +1719,7 @@ TEST_CASE("Controller: attributes and ports on package level, all compartments o
     CHECK(view.allCompartments());
     CHECK_EQ(entryTexts(*view.nodes()->find(vehicle), "connections"), QStringList({QString("connect tank.q to engine.p")}));
     CHECK_EQ(entryTexts(*view.nodes()->find(vehicle), "flows"), QStringList({QString("flow from tank.q to engine.p")}));
-    CHECK_EQ(entryTexts(*view.nodes()->find(vehicle), "individuals"), QStringList({QString("part v1")}));
+    CHECK_EQ(entryTexts(*view.nodes()->find(vehicle), "individuals"), QStringList({QString("v1")}));
     CHECK_EQ(entryTexts(*view.nodes()->find(vehicle), "snapshots"), QStringList({QString("s1")}));
     const QStringList relationships = entryTexts(*view.nodes()->find(engine), "relationships");
     CHECK(relationships.contains(QString("satisfy r1"))); // relationship-name (8.2.3.5)
@@ -1942,7 +1953,7 @@ TEST_CASE("Controller: action def parameters, port def directed features (slide 
             "}\n", model).lossless());
     DiagramController controller(model);
     const DiagramNode &port = *controller.nodes()->find(model.children(RootId).at(0));
-    CHECK_EQ(entryTexts(port, "directed features"), QStringList({QString("in item fuelCmd : FuelCmd"), QString("in attribute x : Real")}));
+    CHECK_EQ(entryTexts(port, "directed features"), QStringList({QString("in attribute x : Real"), QString("in item fuelCmd : FuelCmd")}));
     CHECK_EQ(entryTexts(port, "attributes"), QStringList({QString("y : Real")}));
     const DiagramNode &action = *controller.nodes()->find(model.children(RootId).at(1));
     CHECK_EQ(entryTexts(action, "parameters"), QStringList({QString("in pwrCmd : PwrCmd"), QString("out torqueToWheels : Torque [*]")}));
@@ -2421,7 +2432,7 @@ TEST_CASE("Notations: packages, imports and aliases drawn as chosen (table 3), f
     const ElementId import = model.children(model.children(RootId).at(1)).at(0);
     // the groups and their modes: "individual" at first
     const QVariantList groups = controller.notationGroups();
-    CHECK_EQ(groups.size(), 13);
+    CHECK_EQ(groups.size(), 17);
     for (const auto &group: groups)
         CHECK_EQ(group.toMap().value("mode").toString(), QString("individual"));
     // defaults: nested package, alias symbol, import nested
@@ -3325,4 +3336,942 @@ TEST_CASE("Compartments of the graphical BNF: occurrences, requirements, cases a
     for (const char *title: {"requirements", "concerns", "viewpoints", "use cases", "analyses"})
         CHECK(cases.contains(QString(title)));
     CHECK_EQ(SysMLCodeGenerator().generate(model), text);
+}
+
+TEST_CASE("Controller: a name typed in quotes is the unrestricted name, shown and written in quotes once") {
+    SemanticModel model;
+    DiagramController controller(model);
+    const QString plain = dropPart(controller, 100, 100);
+    const QString quoted = dropPart(controller, 400, 100);
+    const QString basic = dropPart(controller, 700, 100);
+    CHECK(controller.updateElement(plain, {{"name", "A-1"}}).isEmpty());
+    CHECK(controller.updateElement(quoted, {{"name", "'B-1'"}}).isEmpty());
+    CHECK(controller.updateElement(basic, {{"name", "'c1'"}}).isEmpty());
+    CHECK_EQ(model.element(idOf(plain)).name(), std::string("A-1"));
+    CHECK_EQ(model.element(idOf(quoted)).name(), std::string("B-1"));
+    CHECK_EQ(model.element(idOf(basic)).name(), std::string("c1"));
+    CHECK_EQ(SysMLCodeGenerator().generate(model), std::string("part 'A-1';\npart 'B-1';\npart c1;\n"));
+}
+
+TEST_CASE("Controller: individuals compartment and event-edge as in table 7 (8.2.3.9)") {
+    SemanticModel model;
+    const std::string text = "event occurrence event1;\n"
+                             "part part1 {\n"
+                             "    event event1;\n"
+                             "}\n"
+                             "part def PartDef0 {\n"
+                             "    part part6 [*];\n"
+                             "    part part8;\n"
+                             "}\n"
+                             "individual part def PartDef1 :> PartDef0 {\n"
+                             "    individual part part6S : PartDef6S_1 [m] subsets part6;\n"
+                             "    individual part part8R_1 = part8;\n"
+                             "    ref individual part part9 : PartDef9_1;\n"
+                             "}\n"
+                             "occurrence def OccurrenceDef1 {\n"
+                             "    occurrence occur7 [*];\n"
+                             "    occurrence occur7S : OccurDef7S [m] :> occur7;\n"
+                             "}\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    controller.setNotationMode("features", "compartment");
+    controller.syncNow();
+    const auto &roots = model.children(RootId);
+    // «event occurrence» event1 is a usage node; part1 has an event-edge «event» to it
+    const auto *event = controller.nodes()->find(roots.at(0));
+    CHECK(event != nullptr);
+    if (event)
+        CHECK_EQ(event->Keyword, QString("«event occurrence»"));
+    const auto *eventEdge = edgeOfKind(controller, DiagramTypes::Event);
+    CHECK(eventEdge != nullptr);
+    if (eventEdge)
+        CHECK_EQ(eventEdge->Label, QString("«event»"));
+    // individuals-compartment: no "individual", values and subsetting kept
+    const auto *individual = controller.nodes()->find(roots.at(3));
+    CHECK(individual != nullptr);
+    if (individual)
+        CHECK_EQ(entryTexts(*individual, "individuals"),
+                 QStringList({"part6S : PartDef6S_1 [m] subsets part6", "part8R_1 = part8", "ref part9 : PartDef9_1"}));
+    // occurrences-compartment: the subsetting stays visible
+    const auto *occurrences = controller.nodes()->find(roots.at(4));
+    CHECK(occurrences != nullptr);
+    if (occurrences)
+        CHECK_EQ(entryTexts(*occurrences, "occurrences"), QStringList({"occur7 [*]", "occur7S : OccurDef7S [m] :> occur7"}));
+}
+
+TEST_CASE("Controller: the Event tool onto the canvas and an «event» edge from a part (event-edge, table 7)") {
+    SemanticModel model;
+    DiagramController controller(model);
+    const QString part = dropPart(controller, 100, 100);
+    CHECK(controller.updateElement(part, {{"name", "part1"}}).isEmpty());
+    const QString event = controller.addElement(DiagramTypes::ToolEvent, 500, 100);
+    CHECK(!event.isEmpty());
+    CHECK(controller.updateElement(event, {{"name", "event1"}}).isEmpty());
+    CHECK(controller.allowedEdgeKinds(part, event).contains(int(DiagramTypes::Event)));
+    CHECK(controller.createEdge(DiagramTypes::Event, part, event));
+    const std::string text = SysMLCodeGenerator().generate(model);
+    CHECK_EQ(text, std::string("part part1 {\n    event event1;\n}\nevent occurrence event1;\n"));
+    // and back: the same diagram from the text
+    SemanticModel again;
+    CHECK(SysMLTextImporter::importText(text, again).lossless());
+    CHECK_EQ(SysMLCodeGenerator().generate(again), text);
+}
+
+TEST_CASE("Controller: perform actions as in table 9: «perform action» node with ◇, «perform» arrow, references line") {
+    SemanticModel model;
+    const std::string text = "action def Action3;\n"
+                             "part part0 {\n"
+                             "    perform action action1;\n"
+                             "    perform action2;\n"
+                             "}\n"
+                             "action action2;\n"
+                             "action action3 : Action3;\n"
+                             "part part6 {\n"
+                             "    perform action action1 references action3;\n"
+                             "}\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    const auto &roots = model.children(RootId);
+    const ElementId part0 = roots.at(1);
+    const ElementId action1 = model.children(part0).at(0);
+    const auto *performNode = controller.nodes()->find(action1);
+    CHECK(performNode != nullptr);
+    if (performNode) {
+        CHECK_EQ(performNode->Keyword, QString("«perform action»"));
+        CHECK_EQ(performNode->Title, QString("action1"));
+    }
+    CHECK(entryTexts(*controller.nodes()->find(part0), "perform actions").isEmpty());
+    const auto *aggregation = edgeOfKind(controller, DiagramTypes::Aggregation);
+    CHECK(aggregation != nullptr);
+    if (aggregation) {
+        CHECK_EQ(aggregation->Source, part0);
+        CHECK_EQ(aggregation->Target, action1);
+    }
+    const auto *perform = edgeOfKind(controller, DiagramTypes::Performs);
+    CHECK(perform != nullptr);
+    if (perform)
+        CHECK_EQ(perform->Target, roots.at(2));
+    // "action1 references action3": the reference subsetting line, the name alone
+    const ElementId referencing = model.children(roots.at(4)).at(0);
+    CHECK_EQ(controller.nodes()->find(referencing)->Title, QString("action1"));
+    const auto *reference = edgeOfKind(controller, DiagramTypes::ReferenceSubsetting);
+    CHECK(reference != nullptr);
+    if (reference)
+        CHECK_EQ(reference->Target, roots.at(3));
+    // as compartment: both listed, no nodes, no arrows
+    controller.setNotationMode("performs", "compartment");
+    controller.syncNow();
+    CHECK(controller.nodes()->find(action1) == nullptr);
+    CHECK_EQ(entryTexts(*controller.nodes()->find(part0), "perform actions"), QStringList({"action1", "action2"}));
+    CHECK(edgeOfKind(controller, DiagramTypes::Performs) == nullptr);
+}
+
+TEST_CASE("Controller: swim lane - performed actions with 'then' inside the part, compartment 'action flow' (table 9)") {
+    SemanticModel model;
+    const std::string text = "part def PartDef2;\n"
+                             "part part2 : PartDef2 {\n"
+                             "    perform action action2;\n"
+                             "    then perform action action3;\n"
+                             "}\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    controller.layoutAll();
+    const ElementId part = model.children(RootId).at(1);
+    const auto *node = controller.nodes()->find(part);
+    CHECK(node != nullptr);
+    if (!node)
+        return;
+    CHECK(node->Container);
+    bool flow = false;
+    for (const auto &compartment: node->Compartments)
+        flow = flow || compartment.toMap().value("title").toString() == QLatin1String("action flow");
+    CHECK(flow);
+    for (const ElementId perform: model.children(part)) {
+        const auto *inner = controller.nodes()->find(perform);
+        CHECK(inner != nullptr);
+        if (inner) {
+            CHECK_EQ(inner->Keyword, QString("«perform action»"));
+            CHECK(node->Rect.contains(inner->Rect));
+        }
+    }
+    CHECK(edgeOfKind(controller, DiagramTypes::Succession) != nullptr);
+    CHECK(edgeOfKind(controller, DiagramTypes::Aggregation) == nullptr); // inside: no ◇ line
+}
+
+TEST_CASE("Controller: building table 9 'Part performs an action' with the tools (Action onto a part / the canvas, «perform»)") {
+    SemanticModel model;
+    DiagramController controller(model);
+    const QString part = dropPart(controller, 100, 100);
+    CHECK(controller.updateElement(part, {{"name", "part0"}}).isEmpty());
+    const QString owned = controller.addElement(DiagramTypes::ToolAction, 110, 110); // onto part0
+    CHECK(!owned.isEmpty());
+    const QString action = controller.addElement(DiagramTypes::ToolAction, 700, 400); // onto the canvas
+    CHECK(!action.isEmpty());
+    // numbered through the model: not hidden by the perform action1 of part0
+    CHECK_EQ(model.element(idOf(action)).name(), std::string("action2"));
+    CHECK(controller.allowedEdgeKinds(part, action).contains(int(DiagramTypes::Performs)));
+    CHECK(controller.allowedEdgeKinds(part, action).contains(int(DiagramTypes::Performs)));
+    CHECK(controller.createEdge(DiagramTypes::Performs, part, action));
+    CHECK_EQ(SysMLCodeGenerator().generate(model),
+             std::string("part part0 {\n    perform action action1;\n    perform action2;\n}\naction action2;\n"));
+    controller.syncNow();
+    CHECK(controller.nodes()->find(idOf(owned)) != nullptr); // «perform action» action1
+    CHECK(edgeOfKind(controller, DiagramTypes::Aggregation) != nullptr);
+    CHECK(edgeOfKind(controller, DiagramTypes::Performs) != nullptr);
+}
+
+TEST_CASE("Controller: building the swim lane with the tools (two Actions onto a part, an arrow 'then')") {
+    SemanticModel model;
+    DiagramController controller(model);
+    const QString part = dropPart(controller, 100, 100);
+    CHECK(controller.updateElement(part, {{"name", "part2"}, {"typeName", "PartDef2"}}).isEmpty());
+    const QString first = controller.addElement(DiagramTypes::ToolAction, 110, 110);
+    const QString second = controller.addElement(DiagramTypes::ToolAction, 110, 110);
+    CHECK(!first.isEmpty() && !second.isEmpty());
+    CHECK(controller.updateElement(second, {{"name", "action3"}}).isEmpty());
+    CHECK(controller.updateElement(first, {{"name", "action2"}}).isEmpty());
+    CHECK(controller.allowedEdgeKinds(first, second).contains(int(DiagramTypes::Succession)));
+    CHECK(!controller.allowedEdgeKinds(second, first).contains(int(DiagramTypes::Succession)));
+    CHECK(controller.createEdge(DiagramTypes::Succession, first, second));
+    const std::string text = SysMLCodeGenerator().generate(model);
+    CHECK(text.find("part part2 : PartDef2 {\n    perform action action2;\n    then perform action action3;\n}\n") !=
+          std::string::npos);
+    controller.syncNow();
+    CHECK(controller.nodes()->find(idOf(part))->Container); // the action flow inside the part
+}
+
+TEST_CASE("Controller: action flow - drawn inside the part once 'then' is added, moved with it, dragged out and in") {
+    SemanticModel model;
+    DiagramController controller(model);
+    const QString part = dropPart(controller, 100, 100);
+    CHECK(controller.updateElement(part, {{"name", "part6"}}).isEmpty());
+    const QString first = controller.addElement(DiagramTypes::ToolAction, 110, 110);
+    const QString second = controller.addElement(DiagramTypes::ToolAction, 110, 110);
+    // placed by hand (no automatic layout any more), then the arrow: both go into the part
+    controller.moveNode(first, 60, 400);
+    controller.finishMove(first);
+    controller.moveNode(second, 400, 420);
+    controller.finishMove(second);
+    CHECK(controller.createEdge(DiagramTypes::Succession, first, second));
+    controller.syncNow();
+    const auto rectOf = [&](const QString &id) { return controller.nodes()->find(idOf(id))->Rect; };
+    CHECK(controller.nodes()->find(idOf(part))->Container);
+    CHECK(rectOf(part).contains(rectOf(first)));
+    CHECK(rectOf(part).contains(rectOf(second)));
+    // moving the part moves its action flow
+    const QRectF before = rectOf(first);
+    controller.moveNode(part, rectOf(part).left() + 200, rectOf(part).top() + 50);
+    controller.finishMove(part);
+    CHECK(rectOf(first).topLeft() == before.topLeft() + QPointF(200, 50));
+    CHECK(rectOf(part).contains(rectOf(first)));
+    // dragged out: drawn outside with its ◇ line, still the part's
+    controller.moveNode(first, rectOf(part).right() + 300, rectOf(part).bottom() + 200);
+    controller.finishMove(first);
+    CHECK(!rectOf(part).contains(rectOf(first)));
+    CHECK_EQ(model.element(idOf(first)).owner(), idOf(part));
+    CHECK(edgeOfKind(controller, DiagramTypes::Aggregation) != nullptr);
+    // moving the part leaves it where it is
+    const QRectF outside = rectOf(first);
+    controller.moveNode(part, rectOf(part).left() + 30, rectOf(part).top());
+    controller.finishMove(part);
+    CHECK(rectOf(first) == outside);
+    // dragged back in: in the action flow again
+    controller.moveNode(first, rectOf(part).center().x() - 20, rectOf(part).center().y() - 10);
+    controller.finishMove(first);
+    CHECK(rectOf(part).contains(rectOf(first)));
+    CHECK(edgeOfKind(controller, DiagramTypes::Aggregation) == nullptr);
+}
+
+TEST_CASE("Controller: inherited ports stay on their parts after moving them and after reloading the layout") {
+    const std::string text = "port def P;\n"
+                             "part def Part2 {\n"
+                             "    port p2 : P;\n"
+                             "    port p3 : P;\n"
+                             "}\n"
+                             "part part4 {\n"
+                             "    port p1 : P;\n"
+                             "    part part2 : Part2;\n"
+                             "    bind p1 = part2.p2;\n"
+                             "}\n";
+    const auto onBorderOf = [](const QRectF &part, const QRectF &port) {
+        const QPointF c = port.center();
+        const bool vertical = std::abs(c.x() - part.left()) < 1 || std::abs(c.x() - part.right()) < 1;
+        const bool horizontal = std::abs(c.y() - part.top()) < 1 || std::abs(c.y() - part.bottom()) < 1;
+        return (vertical && c.y() >= part.top() - 1 && c.y() <= part.bottom() + 1) ||
+               (horizontal && c.x() >= part.left() - 1 && c.x() <= part.right() + 1);
+    };
+    QJsonObject layout;
+    ElementId inner = 0;
+    {
+        SemanticModel model;
+        CHECK(SysMLTextImporter::importText(text, model).lossless());
+        DiagramController controller(model);
+        // part4 as composition tree (its interconnection view would draw part2 inside it)
+        controller.setNotation(QString::number(model.children(RootId).at(2)), "features", "line");
+        controller.layoutAll();
+        inner = model.children(model.children(RootId).at(2)).at(1);
+        controller.moveNode(QString::number(inner), 900, 700); // far to the right, below
+        controller.finishMove(QString::number(inner));
+        const QRectF part = controller.nodes()->find(inner)->Rect;
+        int ports = 0;
+        for (const auto &node: controller.nodes()->nodes()) {
+            if (node.Kind == DiagramTypes::PortNode && node.Title.startsWith("p2") && node.Id != model.children(model.children(RootId).at(1)).at(0)) {
+                if (controller.nodes()->find(inner) && part.adjusted(-20, -20, 20, 20).contains(node.Rect.center())) {
+                    CHECK(onBorderOf(part, node.Rect));
+                    ++ports;
+                }
+            }
+        }
+        CHECK_EQ(ports, 1);
+        layout = controller.layoutState();
+    }
+    // the text read again (as after an edit): the stored places, the inherited ports on their part
+    SemanticModel model;
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    controller.restoreLayout(layout);
+    const ElementId again = model.children(model.children(RootId).at(2)).at(1);
+    const QRectF part = controller.nodes()->find(again)->Rect;
+    CHECK(part.topLeft() == QPointF(900, 700));
+    int onPart = 0;
+    for (const auto &node: controller.nodes()->nodes()) {
+        if (node.Kind == DiagramTypes::PortNode && controller.nodes()->find(node.Id) && !model.contains(node.Id)) {
+            CHECK(onBorderOf(part, node.Rect)); // the inherited p2, p3 of part2
+            ++onPart;
+        }
+    }
+    CHECK_EQ(onPart, 2);
+}
+
+TEST_CASE("Controller: interconnection view (table 9) - parts inside, ports facing their connections, ports of a port") {
+    SemanticModel model;
+    const std::string text = "port def P1Def;\nport def P2Def;\nport def P3Def;\nport def P4Def;\nport def P5Def;\nport def P6Def;\n"
+                             "part def Part1;\n"
+                             "part def Part2 {\n    port p2 : P2Def;\n    port p3 : P3Def;\n}\n"
+                             "part def Part3 {\n    port p4 : P4Def;\n    port p5 : P5Def;\n}\n"
+                             "part part1 : Part1 {\n"
+                             "    port p1 : P1Def;\n"
+                             "    port p6 : P6Def;\n"
+                             "    part part2 : Part2;\n"
+                             "    part part3 : Part3;\n"
+                             "    bind p1 = part2.p2;\n"
+                             "    connect part2.p3 to part3.p4;\n"
+                             "    bind part3.p5 = p6;\n"
+                             "}\n"
+                             "port def PortDef0;\nport def PortDef1;\n"
+                             "part part0 {\n"
+                             "    port p0 : PortDef0 {\n"
+                             "        port p1 : PortDef1;\n"
+                             "        port p2 : PortDef1;\n"
+                             "    }\n"
+                             "    port p4 : PortDef1;\n"
+                             "}\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    controller.layoutAll();
+    const auto &roots = model.children(RootId);
+    const ElementId part1 = roots.at(9);
+    const auto rect = [&](ElementId id) { return controller.nodes()->find(id)->Rect; };
+    CHECK(controller.nodes()->find(part1)->Container);
+    const ElementId part2 = model.children(part1).at(2);
+    const ElementId part3 = model.children(part1).at(3);
+    CHECK(rect(part1).contains(rect(part2)));
+    CHECK(rect(part1).contains(rect(part3)));
+    // p1 on the left of part1, p6 on the right (toward what they are bound to)
+    const ElementId p1 = model.children(part1).at(0);
+    const ElementId p6 = model.children(part1).at(1);
+    CHECK(std::abs(rect(p1).center().x() - rect(part1).left()) < 1);
+    CHECK(std::abs(rect(p6).center().x() - rect(part1).right()) < 1);
+    // the ports of the port p0 on its outer edge, p0 long enough for them
+    const ElementId part0 = roots.at(12);
+    const ElementId p0 = model.children(part0).at(0);
+    const ElementId inner1 = model.children(p0).at(0);
+    const ElementId inner2 = model.children(p0).at(1);
+    CHECK(rect(p0).height() > 2 * 20);
+    CHECK(std::abs(rect(p0).center().x() - rect(part0).left()) < 1);
+    CHECK(std::abs(rect(inner1).center().x() - rect(p0).left()) < 1);
+    CHECK(rect(inner1).center().y() < rect(inner2).center().y());
+    CHECK(rect(p0).contains(QPointF(rect(p0).center().x(), rect(inner2).center().y())));
+}
+
+TEST_CASE("Controller: a binding drawn between ports ('bind p1 = part2.p2;', the line with '=')") {
+    SemanticModel model;
+    const std::string text = "port def P;\n"
+                             "part def Part2 {\n"
+                             "    port p2 : P;\n"
+                             "}\n"
+                             "part part4 {\n"
+                             "    port p1 : P;\n"
+                             "    port p6 : P;\n"
+                             "    part part2 : Part2;\n"
+                             "    part part3 {\n"
+                             "        port p5 : P;\n"
+                             "    }\n"
+                             "}\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    const ElementId part4 = model.children(RootId).at(2);
+    const ElementId p1 = model.children(part4).at(0);
+    const ElementId p6 = model.children(part4).at(1);
+    const ElementId p5 = model.children(model.children(part4).at(3)).at(0);
+    // to an own port of an inner part
+    CHECK(controller.allowedEdgeKinds(QString::number(p5), QString::number(p6)).contains(int(DiagramTypes::Binding)));
+    CHECK(controller.createEdge(DiagramTypes::Binding, QString::number(p5), QString::number(p6)));
+    // to a port the inner part inherits (drawn on its border)
+    QString inherited;
+    for (const auto &node: controller.nodes()->nodes())
+        if (node.Kind == DiagramTypes::PortNode && !model.contains(node.Id) && node.Title.startsWith("p2"))
+            inherited = QString::number(node.Id);
+    CHECK(!inherited.isEmpty());
+    CHECK(controller.allowedEdgeKinds(QString::number(p1), inherited).contains(int(DiagramTypes::Binding)));
+    CHECK(controller.createEdge(DiagramTypes::Binding, QString::number(p1), inherited));
+    const std::string generated = SysMLCodeGenerator().generate(model);
+    CHECK(generated.find("bind part3.p5 = p6;") != std::string::npos);
+    CHECK(generated.find("bind p1 = part2.p2;") != std::string::npos);
+    controller.syncNow();
+    const auto *binding = edgeOfKind(controller, DiagramTypes::Binding);
+    CHECK(binding != nullptr);
+}
+
+TEST_CASE("Controller: the multiplicity of a port in the port list of the dialog ('port port6 : PortDef6 [*];')") {
+    SemanticModel model;
+    const std::string text = "port def PortDef6;\n"
+                             "port def Port1Def {\n"
+                             "    port port6 : PortDef6[*];\n"
+                             "    port port7;\n"
+                             "}\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    const ElementId definition = model.children(RootId).at(1);
+    const ElementId port6 = model.children(definition).at(0);
+    const ElementId port7 = model.children(definition).at(1);
+    const QVariantList ports = controller.elementDetails(QString::number(definition)).value("ports").toList();
+    CHECK_EQ(ports.size(), 2);
+    CHECK_EQ(ports.at(0).toMap().value("multiplicity").toString(), QString("*"));
+    const auto row = [](ElementId id, const char *name, const char *type, const char *multiplicity) {
+        return QVariantMap{{"id", QString::number(id)}, {"name", name}, {"typeName", type}, {"multiplicity", multiplicity}};
+    };
+    // "1..*" in its own field, "PortDef6 [0..1]" typed into the type
+    CHECK(controller.updateElement(QString::number(definition),
+                                   {{"name", "Port1Def"},
+                                    {"ports", QVariantList{row(port6, "port6", "PortDef6", "1..*"),
+                                                           row(port7, "port7", "PortDef6 [0..1]", "")}}})
+              .isEmpty());
+    const std::string generated = SysMLCodeGenerator().generate(model);
+    CHECK(generated.find("port port6 : PortDef6[1..*];") != std::string::npos);
+    CHECK(generated.find("port port7 : PortDef6[0..1];") != std::string::npos);
+    // a wrong one is refused
+    CHECK(!controller.updateElement(QString::number(definition),
+                                    {{"ports", QVariantList{row(port6, "port6", "PortDef6", "x..y")}}})
+               .isEmpty());
+}
+
+TEST_CASE("Controller: an inherited port ('^port2') redefined in the specializing definition ('port :>> port2;')") {
+    SemanticModel model;
+    const std::string text = "part def Part1 {\n"
+                             "    port port1;\n"
+                             "    port port2[*];\n"
+                             "}\n"
+                             "part def Part2 :> Part1;\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    controller.setNotationMode("ports", "compartment");
+    controller.syncNow();
+    const ElementId part1 = model.children(RootId).at(0);
+    const ElementId part2 = model.children(RootId).at(1);
+    const ElementId port2 = model.children(part1).at(1);
+    CHECK_EQ(entryTexts(*controller.nodes()->find(part2), "ports"), QStringList({"^port1", "^port2 [*]"}));
+    CHECK(controller.isInheritedEntry(QString::number(part2), QString::number(port2)));
+    CHECK(!controller.isInheritedEntry(QString::number(part1), QString::number(port2)));
+    CHECK(controller.redefineInherited(QString::number(part2), QString::number(port2)).isEmpty());
+    controller.syncNow();
+    CHECK_EQ(entryTexts(*controller.nodes()->find(part2), "ports"), QStringList({"^port1", ":>> port2"}));
+    CHECK(SysMLCodeGenerator().generate(model).find("part def Part2 :> Part1 {\n    port :>> port2;\n}") != std::string::npos);
+    // only once; the dialog finds the redefining one
+    CHECK(!controller.redefineInherited(QString::number(part2), QString::number(port2)).isEmpty());
+    const QString own = controller.redefiningFeature(QString::number(part2), QString::number(port2));
+    CHECK(!own.isEmpty());
+    CHECK_EQ(model.element(idOf(own)).owner(), part2);
+    CHECK_EQ(controller.declaredIn(QString::number(port2)), QString("Part1"));
+}
+
+TEST_CASE("Controller: a port named like an inherited one redefines it - added later, the '^' entry goes") {
+    SemanticModel model;
+    const std::string text = "part def Part1 {\n"
+                             "    port port1;\n"
+                             "    port port3[*];\n"
+                             "}\n"
+                             "part def Part2 {\n"
+                             "    port portX;\n"
+                             "}\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    controller.setNotationMode("ports", "compartment");
+    const ElementId part1 = model.children(RootId).at(0);
+    const ElementId part2 = model.children(RootId).at(1);
+    const ElementId portX = model.children(part2).at(0);
+    // the specialization added later
+    CHECK(controller.createEdge(DiagramTypes::Specialization, QString::number(part2), QString::number(part1)));
+    controller.syncNow();
+    CHECK_EQ(entryTexts(*controller.nodes()->find(part2), "ports"), QStringList({"^port1", "^port3 [*]", "portX"}));
+    CHECK_EQ(controller.inheritedNames(QString::number(part2)), QStringList({"port1", "port3"}));
+    // portX renamed to port3: it redefines the inherited port3
+    CHECK(controller.updateElement(QString::number(portX), {{"name", "port3"}}).isEmpty());
+    controller.syncNow();
+    CHECK_EQ(entryTexts(*controller.nodes()->find(part2), "ports"), QStringList({"^port1", ":>> port3"}));
+    CHECK(SysMLCodeGenerator().generate(model).find("    port :>> port3;\n") != std::string::npos);
+    // a port "port1" added in the port list of Part2: redefines port1
+    const QVariantList ports{QVariantMap{{"id", QString::number(portX)}, {"name", "port3"}, {"typeName", ""}},
+                             QVariantMap{{"id", ""}, {"name", "port1"}, {"typeName", ""}}};
+    CHECK(controller.updateElement(QString::number(part2), {{"name", "Part2"}, {"ports", ports}}).isEmpty());
+    controller.syncNow();
+    CHECK_EQ(entryTexts(*controller.nodes()->find(part2), "ports"), QStringList({":>> port3", ":>> port1"}));
+}
+
+TEST_CASE("Controller: the specialization added later - a port of the same name redefines the inherited one") {
+    SemanticModel model;
+    CHECK(SysMLTextImporter::importText("part def Part1 {\n    port port3;\n}\npart def Part2 {\n    port port3;\n}\n", model)
+              .lossless());
+    DiagramController controller(model);
+    CHECK(controller.createEdge(DiagramTypes::Specialization, QString::number(model.children(RootId).at(1)),
+                                QString::number(model.children(RootId).at(0))));
+    CHECK_EQ(SysMLCodeGenerator().generate(model),
+             std::string("part def Part1 {\n    port port3;\n}\npart def Part2 :> Part1 {\n    port :>> port3;\n}\n"));
+}
+
+TEST_CASE("Compartments: directed features of a port def - direction and keyword bold for attributes and items") {
+    SemanticModel model;
+    CHECK(SysMLTextImporter::importText("attribute def A;\nitem def I;\nport def P {\n    in attribute a1 : A;\n"
+                                        "    out item i2 : I;\n}\n", model).lossless());
+    DiagramController controller(model);
+    const auto *node = controller.nodes()->find(model.children(RootId).at(2));
+    CHECK(node != nullptr);
+    QStringList rich;
+    for (const auto &compartment: node->Compartments) {
+        const auto map = compartment.toMap();
+        if (map.value("title").toString() == QLatin1String("directed features"))
+            for (const auto &entry: map.value("entries").toList())
+                rich.append(entry.toMap().value("rich").toString());
+    }
+    CHECK_EQ(rich.size(), 2);
+    CHECK(rich.at(0).startsWith("<b>in</b> <b>attribute</b>") || rich.at(0).startsWith("<b>in attribute</b>"));
+    CHECK(rich.at(1).startsWith("<b>out</b> <b>item</b>") || rich.at(1).startsWith("<b>out item</b>"));
+}
+
+TEST_CASE("Edit dialog: only an inherited feature can be redefined (not one next to it, not in what specializes nothing)") {
+    SemanticModel model;
+    const std::string text = "part def Part1 {\n"
+                             "    port port2;\n"
+                             "    port port3R12;\n"
+                             "    port port4;\n"
+                             "}\n"
+                             "part def Part2 :> Part1 {\n"
+                             "    port port2RR;\n"
+                             "}\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    const ElementId part1 = model.children(RootId).at(0);
+    const QString port2 = QString::number(model.children(part1).at(0));
+    const QString port3R12 = QString::number(model.children(part1).at(1));
+    const QString port2RR = QString::number(model.children(model.children(RootId).at(1)).at(0));
+    // "port3R12 :>> port4" in Part1: port4 is declared next to it
+    CHECK(controller.updateElement(port3R12, {{"name", "port3R12"}, {"redefines", "port4"}}).contains("declared next to it"));
+    // "port2 :>> Port2" in Part1, which specializes nothing: meant as type?
+    CHECK(controller.updateElement(port2, {{"name", "port2"}, {"redefines", "Port2"}}).contains("Type"));
+    // in Part2 :> Part1 the inherited port2 can be redefined
+    CHECK(controller.updateElement(port2RR, {{"name", "port2RR"}, {"redefines", "port2"}}).isEmpty());
+    CHECK(SysMLCodeGenerator().generate(model).find("port port2RR :>> port2;") != std::string::npos);
+}
+
+TEST_CASE("Edit dialog: a redefinition named like another inherited feature is refused ('port3R12 :>> port5' in Part2)") {
+    SemanticModel model;
+    const std::string text = "part def Part1 {\n"
+                             "    port port3R12;\n"
+                             "    port port5;\n"
+                             "}\n"
+                             "part def Part2 :> Part1 {\n"
+                             "    port :>> port3R12;\n"
+                             "}\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    const QString own = QString::number(model.children(model.children(RootId).at(1)).at(0));
+    // the redefined feature changed to port5, the name kept: refused
+    CHECK(controller.updateElement(own, {{"name", "port3R12"}, {"redefines", "port5"}}).contains("hide it"));
+    // both redefined, or a name of its own: fine
+    CHECK(controller.updateElement(own, {{"name", "port3R12"}, {"redefines", "port3R12, port5"}}).isEmpty());
+    CHECK(controller.updateElement(own, {{"name", "port5R"}, {"redefines", "port5"}}).isEmpty());
+}
+
+TEST_CASE("Impact: renaming what is named elsewhere is asked first, and the references can be renamed along") {
+    SemanticModel model;
+    const std::string text = "port def Port2;\n"
+                             "part def Part1 {\n"
+                             "    port port2 : Port2;\n"
+                             "}\n"
+                             "part def Part2 :> Part1 {\n"
+                             "    port port2R :>> port2;\n"
+                             "}\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    const QString portDef = QString::number(model.children(RootId).at(0));
+    // an edit that changes only the element: nothing to ask
+    CHECK(controller.editImpact(portDef, {{"name", "Port2"}}, "").isEmpty());
+    // renamed: port2 is typed by it
+    const QVariantMap impact = controller.editImpact(portDef, {{"name", "PortX"}}, "");
+    CHECK(impact.value("renames").toBool());
+    CHECK(impact.value("items").toStringList().join("|").contains("Part1::port2 is typed by 'Port2'"));
+    CHECK(controller.updateElement(portDef, {{"name", "PortX"}, {"renameReferences", true}}).isEmpty());
+    const std::string code = SysMLCodeGenerator().generate(model);
+    CHECK(code.find("port port2 : PortX;") != std::string::npos);
+    // the redefined port2 renamed: the redefinition follows
+    const ElementId part1 = model.children(RootId).at(1);
+    const QString port2 = QString::number(model.children(part1).at(0));
+    CHECK(controller.editImpact(port2, {{"name", "port9"}}, "").value("items").toStringList().join("|").contains("redefines"));
+    CHECK(controller.updateElement(port2, {{"name", "port9"}, {"renameReferences", true}}).isEmpty());
+    CHECK(SysMLCodeGenerator().generate(model).find("port port2R :>> port9;") != std::string::npos);
+}
+
+TEST_CASE("Impact: deleting a feature or definition says what goes or breaks elsewhere") {
+    SemanticModel model;
+    const std::string text = "port def Port2;\n"
+                             "part def Part1 {\n"
+                             "    port port2 : Port2;\n"
+                             "}\n"
+                             "part def Part2 :> Part1;\n"
+                             "part def Lonely;\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    const auto &top = model.children(RootId);
+    const QString portDef = QString::number(top.at(0));
+    const QString part1 = QString::number(top.at(1));
+    const QString port2 = QString::number(model.children(top.at(1)).at(0));
+    CHECK(controller.deleteImpact(QString::number(top.at(3))).isEmpty());
+    CHECK(controller.deleteImpact(portDef).join("|").contains("would name nothing"));
+    CHECK(controller.deleteImpact(port2).join("|").contains("Part2 inherits it"));
+    CHECK(controller.deleteImpact(part1).join("|").contains("Part2"));
+}
+
+TEST_CASE("Impact: a specialization drawn later says which features become redefinitions") {
+    SemanticModel model;
+    const std::string text = "part def Part1 {\n"
+                             "    port port2;\n"
+                             "}\n"
+                             "part def Part2 {\n"
+                             "    port port2;\n"
+                             "    port port3;\n"
+                             "}\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    const QString part1 = QString::number(model.children(RootId).at(0));
+    const QString part2 = QString::number(model.children(RootId).at(1));
+    const QStringList items = controller.edgeImpact(DiagramTypes::Specialization, part2, part1);
+    CHECK(items.size() == 1);
+    if (items.size() != 1)
+        return;
+    CHECK(items.at(0).contains("Part2::port2"));
+    CHECK(controller.edgeImpact(DiagramTypes::Composition, part2, part1).isEmpty());
+}
+
+TEST_CASE("Impact: deleting a specialization says what is no longer inherited and which redefinitions break") {
+    SemanticModel model;
+    const std::string text = "part def Part1 {\n"
+                             "    port port2;\n"
+                             "}\n"
+                             "part def Part2 :> Part1 {\n"
+                             "    port port2R :>> port2;\n"
+                             "}\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    QString key;
+    for (const auto &relationship: model.relationships())
+        if (relationship.Kind == RelationshipKind::Specialization)
+            key = "r:" + QString::number(relationship.Id);
+    CHECK(!key.isEmpty());
+    const QString all = controller.edgeDeleteImpact(key).join("|");
+    CHECK(all.contains("no longer inherits ^port2"));
+    CHECK(all.contains("redefine nothing"));
+    CHECK(controller.edgeDeleteImpact("t:1").isEmpty());
+}
+
+
+TEST_CASE("Table 11: connection defs as node (ends without 'end') or as line with role names, multiplicities and direction") {
+    SemanticModel model;
+    const std::string text = "part def Part1;\n"
+                             "part def Part2;\n"
+                             "part def Part3;\n"
+                             "connection def ConnectionDef1 {\n"
+                             "    end part end1 : Part1;\n"
+                             "    end part end2 : Part2;\n"
+                             "}\n"
+                             "connection def ConnectionDef1L {\n"
+                             "    end [0..1] part end1 : Part1;\n"
+                             "    end [1..*] part end2 : Part2;\n"
+                             "}\n"
+                             "connection def ConnectionDef2 {\n"
+                             "    end [1..1] part sourceEnd : Part1;\n"
+                             "    end [1..*] part targetEnd : Part2;\n"
+                             "}\n"
+                             "connection def ConnectionDef3 {\n"
+                             "    end [0..1] part end1 : Part1;\n"
+                             "    end part end2 : Part2;\n"
+                             "    end part end3 : Part3;\n"
+                             "}\n"
+                             "part part1 : Part1;\n"
+                             "part part2 : Part2;\n"
+                             "connection connection1L : ConnectionDef1 connect part1 to part2;\n"
+                             "connection connection2 : ConnectionDef2 connect part1 to part2;\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    const auto &top = model.children(RootId);
+    const ElementId def1 = top.at(3), def1L = top.at(4), def2 = top.at(5), def3 = top.at(6);
+    // without multiplicities: a node, its ends as "end1 : Part1" (ends-compartment-element)
+    CHECK(controller.nodes()->find(def1) != nullptr);
+    if (const auto *node = controller.nodes()->find(def1))
+        CHECK_EQ(entryTexts(*node, "ends"), QStringList({QString("end1 : Part1"), QString("end2 : Part2")}));
+    // with multiplicities: lines between the end types, named by the definition only
+    CHECK(controller.nodes()->find(def1L) == nullptr);
+    CHECK(controller.nodes()->find(def3) == nullptr);
+    const auto edge = [&](const QString &key) -> std::optional<DiagramEdge> {
+        for (const auto &candidate: controller.edges()->edges())
+            if (candidate.Key == key)
+                return candidate;
+        return std::nullopt;
+    };
+    const auto line = edge("cd:" + QString::number(def1L));
+    CHECK(line.has_value());
+    if (line) {
+        CHECK_EQ(line->Label, QString("ConnectionDef1L"));
+        CHECK_EQ(line->SourceLabel, QString("end1\n0..1"));
+        CHECK_EQ(line->TargetLabel, QString("end2\n1..*"));
+        CHECK(!line->Directed);
+    }
+    CHECK(edge("cd:" + QString::number(def3) + ":0").has_value());
+    // both named connections between part1 and part2 are lines
+    int connections = 0;
+    for (const auto &candidate: controller.edges()->edges())
+        connections += candidate.Key.startsWith("r:") ? 1 : 0;
+    CHECK_EQ(connections, 2);
+    // with direction indication: the def and the connections it defines get the arrow
+    controller.setNotation(QString::number(def2), "direction", "arrow");
+    CHECK(edge("cd:" + QString::number(def2))->Directed);
+    for (const auto &candidate: controller.edges()->edges())
+        if (candidate.Key.startsWith("r:"))
+            CHECK_EQ(candidate.Directed, candidate.Label.startsWith("connection2"));
+    // drawn as node on request; the line is the definition (editing, deleting)
+    CHECK_EQ(controller.edgeDefinition("cd:" + QString::number(def1L)), QString::number(def1L));
+    controller.setNotation(QString::number(def1L), "connectionDef", "node");
+    CHECK(controller.nodes()->find(def1L) != nullptr);
+    CHECK(!edge("cd:" + QString::number(def1L)).has_value());
+}
+
+TEST_CASE("Table 11: connections written where they stood, a connection with ends in its body as node with 'ends'") {
+    SemanticModel model;
+    const std::string text = "part def Part1;\n"
+                             "part def Part2;\n"
+                             "connection def C {\n"
+                             "    end part end1 : Part1;\n"
+                             "    end part end2 : Part2;\n"
+                             "}\n"
+                             "part part1 : Part1;\n"
+                             "part part2 : Part2;\n"
+                             "connection connection1 : C {\n"
+                             "    end part end1 ::> part1;\n"
+                             "    end part end2 ::> part2;\n"
+                             "    attribute :>> bandwidth = 100.0;\n"
+                             "}\n"
+                             "\n"
+                             "// als Linie\n"
+                             "connection connectionL : C connect part1 to part2;\n"
+                             "\n"
+                             "// mit Richtung\n"
+                             "connection connection2 : C connect part1 to part2;\n"
+                             "part def Last;\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    CHECK_EQ(SysMLCodeGenerator().generate(model), text);
+    DiagramController controller(model);
+    const auto *node = controller.nodes()->find(model.children(RootId).at(5));
+    CHECK(node != nullptr);
+    if (node) {
+        CHECK_EQ(node->Title, QString("connection1 : C"));
+        CHECK_EQ(entryTexts(*node, "ends"), QStringList({QString("end1 ::> part1"), QString("end2 ::> part2")}));
+        CHECK_EQ(entryTexts(*node, "attributes"), QStringList({QString(":>> bandwidth = 100.0")}));
+    }
+}
+
+TEST_CASE("Table 11: interconnected part defs drawn nested, also the parts that hold an end (part4 inside part2)") {
+    SemanticModel model;
+    const std::string text = "part def Part2;\n"
+                             "part def PartN1 {\n"
+                             "    part part2 : Part2 {\n"
+                             "        part part4;\n"
+                             "    }\n"
+                             "    part part3 {\n"
+                             "        part part5;\n"
+                             "    }\n"
+                             "    connect part2.part4 to part3.part5;\n"
+                             "}\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    const ElementId partN1 = model.children(RootId).at(1);
+    const ElementId part2 = model.children(partN1).at(0);
+    const auto features = [&](ElementId id) {
+        for (const QVariant &choice: controller.notationChoices(QString::number(id)))
+            if (choice.toMap().value("group").toString() == "features")
+                return choice.toMap().value("value").toString();
+        return QString();
+    };
+    CHECK_EQ(features(partN1), QString("nested"));
+    CHECK_EQ(features(part2), QString("nested"));
+    // the outer one as tree: the inner ones as well
+    controller.setNotation(QString::number(partN1), "features", "line");
+    CHECK_EQ(features(part2), QString("line"));
+}
+
+TEST_CASE("Table 11: a connection as box - ends drawn from it, shown as line and back as box") {
+    SemanticModel model;
+    const std::string text = "part def Part1;\n"
+                             "part def Part2;\n"
+                             "connection def ConnectionDef1 {\n"
+                             "    end part end1 : Part1;\n"
+                             "    end part end2 : Part2;\n"
+                             "}\n"
+                             "part part1 : Part1;\n"
+                             "part part2 : Part2;\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    controller.layoutAll();
+    const QString part1 = QString::number(model.children(RootId).at(3));
+    const QString part2 = QString::number(model.children(RootId).at(4));
+    // dropped onto the canvas, typed in its text, arrows to the parts: its ends
+    const QString box = controller.addElement(DiagramTypes::ToolConnectionUsage, 900, 600);
+    CHECK(!box.isEmpty());
+    CHECK(controller.isConnectionBoxNode(box));
+    CHECK(!controller.connectionLineProblem(box).isEmpty()); // no ends yet
+    CHECK(controller.updateElement(box, {{"text", "connection connection1 : ConnectionDef1 {\n}"}}).isEmpty());
+    for (const QString &target: {part1, part2}) {
+        const QRectF rect = controller.nodes()->find(target.toULongLong())->Rect;
+        controller.arrowReleased(box, rect.center().x(), rect.center().y());
+    }
+    const std::string withEnds = "connection connection1 : ConnectionDef1 {\n"
+                                 "    end part end1 ::> part1;\n"
+                                 "    end part end2 ::> part2;\n"
+                                 "}";
+    CHECK(SysMLCodeGenerator().generate(model).find(withEnds) != std::string::npos);
+    // as line: "connect" in its place
+    CHECK(controller.connectionLineProblem(box).isEmpty());
+    controller.showConnectionAsLine(box);
+    const std::string line = "connection connection1 : ConnectionDef1 connect part1 to part2;";
+    CHECK(SysMLCodeGenerator().generate(model).find(line) != std::string::npos);
+    QString key;
+    for (const auto &edge: controller.edges()->edges())
+        if (edge.Key.startsWith("r:"))
+            key = edge.Key;
+    CHECK(controller.canShowConnectionAsBox(key));
+    // and back as box
+    controller.showConnectionAsBox(key);
+    CHECK(SysMLCodeGenerator().generate(model).find(withEnds) != std::string::npos);
+    // a box with more than ends stays a box
+    SemanticModel other;
+    CHECK(SysMLTextImporter::importText(text + "connection c : ConnectionDef1 {\n    end part end1 ::> part1;\n"
+                                               "    end part end2 ::> part2;\n    attribute a = 1;\n}\n", other).lossless());
+    DiagramController second(other);
+    CHECK(!second.connectionLineProblem(QString::number(other.children(RootId).back())).isEmpty());
+}
+
+TEST_CASE("Table 11: an arrow from a part onto a connection line adds one more end (n-ary)") {
+    SemanticModel model;
+    CHECK(SysMLTextImporter::importText("part part1;\npart part2;\npart part3;\npart part4;\n"
+                                        "connection connection3 connect part1 to part2;\n", model).lossless());
+    DiagramController controller(model);
+    QString key;
+    for (const auto &edge: controller.edges()->edges())
+        if (edge.Key.startsWith("r:"))
+            key = edge.Key;
+    const auto &top = model.children(RootId);
+    CHECK(controller.addConnectionEndTo(key, top.at(2)));
+    CHECK(SysMLCodeGenerator().generate(model).find("connection connection3 connect (part1, part2, part3);") != std::string::npos);
+    // and onto a line of the n-ary one: another end
+    QString nary;
+    for (const auto &edge: controller.edges()->edges())
+        if (edge.Key.startsWith("n:"))
+            nary = edge.Key;
+    CHECK(controller.addConnectionEndTo(nary, top.at(3)));
+    CHECK(SysMLCodeGenerator().generate(model).find("connect (part1, part2, part3, part4);") != std::string::npos);
+    // drawn: the arrow from part5 released on a line to the dot, and again from part6
+    for (const char *name: {"part5", "part6"}) {
+        const ElementId part = model.addElement(ElementKind::PartUsage, name, RootId);
+        controller.layoutAll();
+        QPointF middle;
+        for (const auto &edge: controller.edges()->edges()) {
+            if (!edge.Key.startsWith("n:"))
+                continue;
+            const auto route = EdgeRouting::routeOf(*controller.nodes(), controller.edges()->edges(), edge);
+            middle = (route.front() + route.back()) / 2;
+            if (route.size() == 2)
+                break;
+        }
+        controller.arrowReleased(QString::number(part), middle.x(), middle.y());
+    }
+    CHECK(SysMLCodeGenerator().generate(model).find("connect (part1, part2, part3, part4, part5, part6);") != std::string::npos);
+}
+
+TEST_CASE("Table 11: a connection box edited in a form - name, definition, ends, as line") {
+    SemanticModel model;
+    const std::string text = "part def Part1;\n"
+                             "part def Part2;\n"
+                             "connection def ConnectionDef1 {\n"
+                             "    end part end1 : Part1;\n"
+                             "    end part end2 : Part2;\n"
+                             "}\n"
+                             "part part1 : Part1;\n"
+                             "part part2 : Part2;\n"
+                             "connection connection3 {\n"
+                             "}\n";
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    DiagramController controller(model);
+    const QString box = QString::number(model.children(RootId).back());
+    const QVariantMap details = controller.elementDetails(box);
+    CHECK(details.value("isConnectionBox").toBool());
+    CHECK(details.value("connectionCandidates").toStringList().contains("part1"));
+    CHECK(!details.value("connectionCandidates").toStringList().contains("end1")); // not the ends of the def
+    CHECK(details.value("connectionDefinitions").toStringList() == QStringList({QString("ConnectionDef1")}));
+    CHECK_EQ(controller.connectionEndRoles(box, "ConnectionDef1"), QStringList({QString("end1"), QString("end2")}));
+    // a target that does not exist: said, nothing changed
+    QVariantList ends{QVariantMap{{"role", "end1"}, {"target", "part1"}, {"multiplicity", "0..1"}},
+                      QVariantMap{{"role", "end2"}, {"target", "partX"}, {"multiplicity", ""}}};
+    CHECK(controller.updateElement(box, {{"connectionBox", true}, {"name", "connection3"}, {"typeName", "ConnectionDef1"},
+                                         {"ends", ends}, {"further", ""}, {"asLine", false}}).contains("partX"));
+    ends[1] = QVariantMap{{"role", "end2"}, {"target", "part2"}, {"multiplicity", ""}};
+    CHECK(controller.updateElement(box, {{"connectionBox", true}, {"name", "connection3"}, {"typeName", "ConnectionDef1"},
+                                         {"ends", ends}, {"further", "attribute a = 1;"}, {"asLine", false}}).isEmpty());
+    CHECK(SysMLCodeGenerator().generate(model).find("connection connection3 : ConnectionDef1 {\n"
+                                                    "    end [0..1] part end1 ::> part1;\n"
+                                                    "    end part end2 ::> part2;\n"
+                                                    "    attribute a = 1;\n"
+                                                    "}") != std::string::npos);
+    CHECK_EQ(controller.elementDetails(box).value("connectionFurther").toString(), QString("attribute a = 1;"));
+    // as line: with the further feature it stays a box, without it it is a line
+    CHECK(controller.updateElement(box, {{"connectionBox", true}, {"name", "connection3"}, {"typeName", "ConnectionDef1"},
+                                         {"ends", ends}, {"further", "attribute a = 1;"}, {"asLine", true}}).contains("stays a box"));
+    CHECK(controller.updateElement(box, {{"connectionBox", true}, {"name", "connection3"}, {"typeName", "ConnectionDef1"},
+                                         {"ends", ends}, {"further", ""}, {"asLine", true}}).isEmpty());
+    CHECK(SysMLCodeGenerator().generate(model).find("connection connection3 : ConnectionDef1 connect [0..1] part1 to part2;") !=
+          std::string::npos);
+}
+
+TEST_CASE("Table 11: the ends of a connection in its dialog - further ends chosen one by one") {
+    SemanticModel model;
+    CHECK(SysMLTextImporter::importText("part part4;\npart part5;\npart part6;\npart part7;\npart part8;\n"
+                                        "connect (part4, part5, part6);\n", model).lossless());
+    DiagramController controller(model);
+    QString key;
+    for (const auto &edge: controller.edges()->edges())
+        if (edge.Key.startsWith("n:"))
+            key = edge.Key;
+    const QVariantMap details = controller.edgeDetails(key);
+    CHECK_EQ(details.value("firstEnds").toStringList(), QStringList({QString("part4"), QString("part5")}));
+    CHECK_EQ(details.value("extraEnds").toStringList(), QStringList({QString("part6")}));
+    CHECK_EQ(details.value("endCandidates").toStringList(), QStringList({QString("part7"), QString("part8")}));
+    CHECK(controller.updateEdge(key, {{"name", ""}, {"typeName", ""}, {"moreTargets", "part6, part7, part8"}}).isEmpty());
+    CHECK(SysMLCodeGenerator().generate(model).find("connect (part4, part5, part6, part7, part8);") != std::string::npos);
 }

@@ -151,7 +151,9 @@ namespace StructuraSystems::Diagram {
         /// assume target;  inside the source requirement; target: a constraint or requirement usage
         Assume,
         /// require target;  inside the source requirement; target: a constraint or requirement usage
-        Require
+        Require,
+        /// event target;  inside the source (eventer): an occurrence declared elsewhere (event-edge, 8.2.3.9)
+        Event
     };
 
     /// Relationships written as "keyword target;" in the body of their source (verify in its objective): the
@@ -159,7 +161,7 @@ namespace StructuraSystems::Diagram {
     [[nodiscard]] inline bool isWrittenInSource(RelationshipKind kind) {
         return kind == RelationshipKind::Verify || kind == RelationshipKind::Include || kind == RelationshipKind::Frame ||
                kind == RelationshipKind::Exhibit || kind == RelationshipKind::Assert || kind == RelationshipKind::Assume ||
-               kind == RelationshipKind::Require;
+               kind == RelationshipKind::Require || kind == RelationshipKind::Event;
     }
 
     /// The keyword of a relationship written in its source: "frame", "exhibit", "assert", "assume", "require", ...
@@ -172,6 +174,7 @@ namespace StructuraSystems::Diagram {
             case RelationshipKind::Assert: return "assert";
             case RelationshipKind::Assume: return "assume";
             case RelationshipKind::Require: return "require";
+            case RelationshipKind::Event: return "event";
             default: return "";
         }
     }
@@ -505,6 +508,9 @@ namespace StructuraSystems::Diagram {
         /// Connection / interface: multiplicities of the ends as written, "[0..1]" in "connect [0..1] a to [1] b".
         std::string SourceMultiplicity{};
         std::string TargetMultiplicity{};
+        /// Where it is written in the body that declares it: right after this element (a member of that body), or at
+        /// its beginning if it is that body (owner) itself; std::nullopt = after all members (as drawn in the editor).
+        std::optional<ElementId> After{};
     };
 
     /// All ends of a relationship: Source, Target and the further ends of an n-ary one.

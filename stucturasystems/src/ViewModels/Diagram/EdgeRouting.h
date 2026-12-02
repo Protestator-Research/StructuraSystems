@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -421,9 +422,22 @@ namespace StructuraSystems::Client::EdgeRouting {
     }
 
     /// Sideways offset of an edge among the edges between the same two nodes (0 for a single one).
-    inline qreal parallelOffset(const std::vector<DiagramEdge> &edges, const DiagramEdge &edge) {
+    inline qreal parallelOffset(const std::vector<DiagramEdge> &edges, const DiagramEdge &edge,
+                                const DiagramNodeModel *nodes = nullptr) {
+        // lines one above the other (level) need room for one text line on each side, side by side (upright) for
+        // the width of the texts
+        bool upright = false;
+        if (nodes) {
+            const auto *source = nodes->find(edge.Source);
+            const auto *target = nodes->find(edge.Target);
+            if (source && target) {
+                const QPointF delta = target->Rect.center() - source->Rect.center();
+                upright = std::abs(delta.y()) > std::abs(delta.x());
+            }
+        }
         int count = 0;
         int index = 0;
+        qreal spacing = 18.0;
         for (const auto &other: edges) {
             const bool same = (other.Source == edge.Source && other.Target == edge.Target) ||
                               (other.Source == edge.Target && other.Target == edge.Source);
@@ -432,11 +446,20 @@ namespace StructuraSystems::Client::EdgeRouting {
             if (&other == &edge || other.Key == edge.Key)
                 index = count;
             ++count;
+            // role names and multiplicities beside the ends ("end1" | "0..1"): room for both between the lines
+            for (const QString &label: {other.SourceLabel, other.TargetLabel}) {
+                if (label.isEmpty())
+                    continue;
+                qreal width = 0;
+                for (const QString &part: label.split(QLatin1Char('\n')))
+                    width += upright ? part.size() * 6.2 + 10.0 : 19.0;
+                spacing = std::max(spacing, width);
+            }
         }
         if (count < 2)
             return 0;
         // the same side for both directions: measured along the line from the smaller to the larger id
-        const qreal offset = (qreal(index) - qreal(count - 1) / 2.0) * 18.0;
+        const qreal offset = (qreal(index) - qreal(count - 1) / 2.0) * spacing;
         return edge.Source < edge.Target ? offset : -offset;
     }
 
@@ -457,14 +480,76 @@ namespace StructuraSystems::Client::EdgeRouting {
         if (count == 0)
             return {};
         QPointF point = sum / count;
-        // not hidden inside one of the ends (ends in a row): below them
-        if (std::any_of(rects.begin(), rects.end(), [&](const QRectF &rect) { return rect.adjusted(-8, -8, 8, 8).contains(point); })) {
+        // ends in one row: below them, so the lines leave their lower sides and do not run along the row (where other
+        // lines between them are)
+        qreal highestBottom = std::numeric_limits<qreal>::max();
+        qreal lowestTop = std::numeric_limits<qreal>::lowest();
+        for (const auto &rect: rects) {
+            highestBottom = std::min(highestBottom, rect.bottom());
+            lowestTop = std::max(lowestTop, rect.top());
+        }
+        if (rects.size() > 1 && lowestTop < highestBottom) {
+            qreal bottom = point.y();
+            for (const auto &rect: rects)
+                bottom = std::max(bottom, rect.bottom());
+            point.setY(bottom + 70);
+        } else if (std::any_of(rects.begin(), rects.end(),
+                               [&](const QRectF &rect) { return rect.adjusted(-8, -8, 8, 8).contains(point); })) {
+            // not hidden inside one of the ends: below them
             qreal bottom = point.y();
             for (const auto &rect: rects)
                 bottom = std::max(bottom, rect.bottom());
             point.setY(bottom + 36);
         }
-        return point;
+        // not on another node either (moved there by hand), and if possible so that the lines to it pass no node: the
+        // nearest such place. Frames around the ends (the part the connection is in) do not count.
+        std::vector<QRectF> others;
+        for (const auto &node: nodes.nodes()) {
+            const bool endOrAround = std::any_of(rects.begin(), rects.end(), [&](const QRectF &rect) {
+                return node.Rect == rect || node.Rect.contains(rect) || rect.contains(node.Rect);
+            });
+            if (!endOrAround)
+                others.push_back(node.Rect.adjusted(-14, -14, 14, 14));
+        }
+        const auto blocked = [&](const QPointF &candidate) {
+            return std::any_of(others.begin(), others.end(), [&](const QRectF &rect) { return rect.contains(candidate); });
+        };
+        const auto crossings = [&](const QPointF &candidate) {
+            int count = 0;
+            for (const auto &rect: rects) {
+                const QLineF line(rect.center(), candidate);
+                for (const auto &other: others) {
+                    const QLineF sides[] = {QLineF(other.topLeft(), other.topRight()), QLineF(other.topRight(), other.bottomRight()),
+                                            QLineF(other.bottomRight(), other.bottomLeft()), QLineF(other.bottomLeft(), other.topLeft())};
+                    for (const auto &side: sides) {
+                        if (line.intersects(side, nullptr) == QLineF::BoundedIntersection) {
+                            ++count;
+                            break;
+                        }
+                    }
+                }
+            }
+            return count;
+        };
+        int fewest = blocked(point) ? std::numeric_limits<int>::max() : crossings(point);
+        if (fewest == 0)
+            return point;
+        QPointF best = point;
+        for (qreal radius = 20; radius <= 600 && fewest > 0; radius += 20) {
+            for (int step = 0; step < 24; ++step) {
+                const qreal angle = M_PI / 2 + step * M_PI / 12; // first straight down, then around
+                const QPointF candidate = point + QPointF(std::cos(angle), std::sin(angle)) * radius;
+                if (blocked(candidate))
+                    continue;
+                if (const int count = crossings(candidate); count < fewest) {
+                    fewest = count;
+                    best = candidate;
+                    if (count == 0)
+                        break;
+                }
+            }
+        }
+        return best;
     }
 
     /// A port on the border of its part: the outward direction there and the part (null if it is on none).
@@ -625,7 +710,7 @@ namespace StructuraSystems::Client::EdgeRouting {
             outTarget = edge.TargetOut;
         if (!outSource.isNull() || !outTarget.isNull()) {
             const qreal stub = 18.0;
-            const qreal offset = parallelOffset(edges, edge);
+            const qreal offset = parallelOffset(edges, edge, &nodes);
             const QPointF sideSource(-outSource.y(), outSource.x());
             // both ends shifted to the same side (lines side by side, not crossing)
             const QPointF sideTarget = !outSource.isNull() ? sideSource : QPointF(-outTarget.y(), outTarget.x());
@@ -662,7 +747,7 @@ namespace StructuraSystems::Client::EdgeRouting {
             if (path.size() >= 2)
                 return path;
         }
-        return route(source->Rect, target->Rect, obstaclesFor(nodes, *source, *target), parallelOffset(edges, edge));
+        return route(source->Rect, target->Rect, obstaclesFor(nodes, *source, *target), parallelOffset(edges, edge, &nodes));
     }
 
     inline qreal distanceToRoute(const QPointF &point, const std::vector<QPointF> &path) {

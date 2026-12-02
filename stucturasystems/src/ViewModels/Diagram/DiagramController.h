@@ -195,6 +195,41 @@ namespace StructuraSystems::Client {
         Q_INVOKABLE QString updateElement(const QString &id, const QVariantMap &values);
         /// e.g. "part definition", for menu texts.
         Q_INVOKABLE QString kindLabel(const QString &id) const;
+        /// Whether an entry of the node is a feature it inherits ("^port2").
+        Q_INVOKABLE bool isInheritedEntry(const QString &nodeId, const QString &entryId) const;
+        /// Redefines the inherited feature in the node ("port :>> port2;"); an error text, empty if done.
+        Q_INVOKABLE QString redefineInherited(const QString &nodeId, const QString &entryId);
+        /// The names of the features the element inherits.
+        Q_INVOKABLE QStringList inheritedNames(const QString &id) const;
+        /// The feature of the node that redefines the entry ("port :>> port2;" for "^port2"), empty if none.
+        Q_INVOKABLE QString redefiningFeature(const QString &nodeId, const QString &entryId) const;
+        /// The name of what declares the element (Part1 for its port2).
+        Q_INVOKABLE QString declaredIn(const QString &id) const;
+        /// The name of the element.
+        Q_INVOKABLE QString elementName(const QString &id) const;
+        /// What an edit in the dialog changes beyond the element itself, unasked ({items, renames}); empty if nothing.
+        Q_INVOKABLE QVariantMap editImpact(const QString &id, const QVariantMap &values, const QString &context) const;
+        /// What deleting the element removes or breaks beyond what it owns; empty if nothing.
+        Q_INVOKABLE QStringList deleteImpact(const QString &id) const;
+        /// The same for the selected elements.
+        Q_INVOKABLE QStringList selectionDeleteImpact() const;
+        /// What drawing the relationship changes beyond it (a specialization: redefinitions); empty if nothing.
+        Q_INVOKABLE QStringList edgeImpact(int kind, const QString &source, const QString &target) const;
+        /// What deleting the relationship drawn as the edge takes along (a specialization: the inherited features); empty if nothing.
+        Q_INVOKABLE QStringList edgeDeleteImpact(const QString &key) const;
+        /// The connection / interface def drawn as the edge ("cd:..."), empty for other edges.
+        Q_INVOKABLE QString edgeDefinition(const QString &edgeKey) const;
+        /// A connection drawn as line: can be shown as box ("connection c : C { end ... ::> a; }") instead.
+        Q_INVOKABLE bool canShowConnectionAsBox(const QString &edgeKey) const;
+        Q_INVOKABLE void showConnectionAsBox(const QString &edgeKey);
+        /// A connection box: why it cannot be shown as line (empty if it can), and doing it.
+        Q_INVOKABLE bool isConnectionBoxNode(const QString &id) const;
+        /// The role names of the ends of the connection def (for new ends in the form of a connection box).
+        Q_INVOKABLE QStringList connectionEndRoles(const QString &id, const QString &typeName) const;
+        Q_INVOKABLE QString connectionLineProblem(const QString &id) const;
+        Q_INVOKABLE void showConnectionAsLine(const QString &id);
+        /// One more end of the connection drawn as the edge (an arrow from a part released over its line or dot).
+        bool addConnectionEndTo(const QString &edgeKey, Diagram::ElementId end);
         /// Name and type of a connection / flow / interface for the edge dialog: {kindLabel, editable, name, typeName, ...}
         Q_INVOKABLE QVariantMap edgeDetails(const QString &key) const;
         Q_INVOKABLE QString updateEdge(const QString &key, const QVariantMap &values);
@@ -319,6 +354,45 @@ namespace StructuraSystems::Client {
         [[nodiscard]] std::optional<Diagram::ElementId> frameAt(const QPointF &point,
                                                                 std::optional<Diagram::ElementId> ignore) const;
         [[nodiscard]] std::string uniqueName(const std::string &base, Diagram::ElementId owner) const;
+        bool RepairingContainment = false;
+        /// An end of a connection / interface def that can be drawn as line: the definition shown as its type.
+        struct ConnectionDefEnd {
+            Diagram::ElementId Type;
+            Diagram::ElementId End;
+            QString Name;
+            QString Multiplicity; ///< "0..1"
+        };
+        [[nodiscard]] std::optional<std::vector<ConnectionDefEnd>> connectionDefEnds(Diagram::ElementId id) const;
+        /// A binary connection def drawn with direction indication (and the connections it defines).
+        [[nodiscard]] bool directedConnection(Diagram::ElementId definition) const;
+        /// A name in the text of an element that names another one.
+        struct TextReference {
+            Diagram::ElementId By;
+            enum Kind { Type, Specialization, Redefinition, Reference } What;
+            std::string Text;
+        };
+        [[nodiscard]] std::vector<Diagram::ElementId> allElements() const;
+        [[nodiscard]] QString pathOf(Diagram::ElementId id) const;
+        [[nodiscard]] std::vector<TextReference> textReferencesTo(const std::set<Diagram::ElementId> &targets) const;
+        [[nodiscard]] QString describe(const TextReference &reference) const;
+        [[nodiscard]] std::vector<Diagram::ElementId> specializersOf(Diagram::ElementId general) const;
+        [[nodiscard]] std::optional<Diagram::ElementId> inheritedNamesake(Diagram::ElementId owner, const std::string &name,
+                                                                         Diagram::ElementKind kind, Diagram::ElementId except) const;
+        [[nodiscard]] QStringList deleteConsequences(const std::vector<Diagram::ElementId> &ids) const;
+        /// Renames what names the element in its text along with it.
+        void renameReferences(Diagram::ElementId target, const std::string &oldName, const std::string &newName);
+        /// Whether the ports a part (usage) inherits from its definition are drawn on its border.
+        [[nodiscard]] bool inheritedPortsOnBorder(Diagram::ElementId id) const;
+        /// "perform action action1;" of a part drawn as «perform action» node (notation "performs" = "line").
+        [[nodiscard]] bool performActionNode(Diagram::ElementId id) const;
+        /// A performed action of a swim lane dragged out of its part (notation "flow" = "outside").
+        [[nodiscard]] bool performOutside(Diagram::ElementId id) const;
+        /// A package, or a part drawn around its content: moving it moves what is drawn in it.
+        [[nodiscard]] bool carriesContent(Diagram::ElementId id) const;
+        /// "perform action2;" of a part drawn as «perform» arrow to the action shown elsewhere.
+        [[nodiscard]] bool performDrawnAsArrow(Diagram::ElementId id) const;
+        /// The action a "perform action2;" names, looked up from the owner of its part.
+        [[nodiscard]] std::optional<Diagram::ElementId> performedAction(Diagram::ElementId perform) const;
         /// A comment / doc / rep note dropped at a point (owned by the element there, the frame or the top level).
         QString addAnnotation(int tool, const QPointF &point);
         [[nodiscard]] QPointF defaultPositionFor(Diagram::ElementId id) const;
@@ -335,11 +409,46 @@ namespace StructuraSystems::Client {
         [[nodiscard]] std::string metadataTypeName() const;
         std::optional<Diagram::ElementId> addFeature(int tool, Diagram::ElementId owner);
         QString addStatement(const QPointF &point);
+        QString addConnectionBox(const QPointF &point);
+        /// "connection c { end part end1 ::> part1; }": a connection usage drawn as box (kept as text)
+        [[nodiscard]] bool isConnectionBox(Diagram::ElementId id) const;
+        /// An end "end part endN ::> target;" added to the box (an arrow from the box to a part, port or item).
+        bool addConnectionEnd(Diagram::ElementId box, Diagram::ElementId target);
+        /// The box read: name, type, ends (role, multiplicity, reference) and whether it holds anything else.
+        struct ConnectionBox {
+            std::string Name;
+            std::string TypeName;
+            struct End {
+                std::string Role;
+                std::string Multiplicity;
+                std::string Reference;
+            };
+            std::vector<End> Ends;
+            bool Further = false;
+        };
+        [[nodiscard]] std::optional<ConnectionBox> readConnectionBox(Diagram::ElementId id) const;
+        [[nodiscard]] std::string connectionBoxFurther(Diagram::ElementId id) const;
+        QString updateConnectionBox(Diagram::ElementId id, const QVariantMap &values);
+        [[nodiscard]] std::vector<std::string> definitionEndNames(Diagram::ElementId context, const std::string &typeName) const;
         /// Parameter and expression of a new constraint / calculation (inside a model change).
         void fillNewEvaluation(Diagram::ElementId id);
         [[nodiscard]] bool acceptsFeature(Diagram::ElementId owner, int tool) const;
         [[nodiscard]] std::vector<Diagram::ElementId> portsOf(Diagram::ElementId anchor) const;
         [[nodiscard]] QRectF portSlot(Diagram::ElementId port) const;
+        /// Whether a port without direction is drawn on the left border: what it is connected to lies on the left.
+        [[nodiscard]] bool connectedOnLeft(Diagram::ElementId port) const;
+        /// Every port on the border of its part; those not placed by hand in their slot.
+        void settlePorts();
+        /// A feature named like one its owner inherits redefines it ("port :>> port3;").
+        void redefineIfInherited(Diagram::ElementId feature);
+        /// The port a port belongs to ("port p0 { port p1; }": p0 for p1), if that is drawn.
+        [[nodiscard]] std::optional<Diagram::ElementId> parentPort(Diagram::ElementId port) const;
+        /// The drawn ports of a port.
+        [[nodiscard]] std::vector<Diagram::ElementId> subPorts(Diagram::ElementId port) const;
+        /// Whether a port is connected / bound to something on the right of its part.
+        [[nodiscard]] bool connectedRight(Diagram::ElementId port) const;
+        /// Where the port inside is drawn that a port of a part drawn around its parts is bound / connected to.
+        [[nodiscard]] std::optional<QRectF> innerCounterpart(Diagram::ElementId port) const;
         void placePorts(Diagram::ElementId anchor);
         void translatePorts(Diagram::ElementId anchor, const QPointF &delta);
         static QPointF onBorder(const QRectF &rect, const QPointF &point);

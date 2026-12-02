@@ -184,7 +184,8 @@ namespace StructuraSystems::Diagram {
                 Exhibit,    ///< "exhibit s;": Source = part (= Scope), First = state
                 Assert,     ///< "assert c;": Source = owner (= Scope), First = constraint
                 Assume,     ///< "assume c;": Source = requirement (= Scope), First = constraint / requirement
-                Require     ///< "require c;": Source = requirement (= Scope), First = constraint / requirement
+                Require,    ///< "require c;": Source = requirement (= Scope), First = constraint / requirement
+                Event       ///< "event e;": Source = owner (= Scope), First = occurrence (event-edge)
             };
             Type Kind = Type::Specialization;
             ElementId Source = RootId;          ///< Specialization: the specializing element
@@ -925,6 +926,21 @@ namespace StructuraSystems::Diagram {
                     parseUsage(owner, ElementKind::Attribute, prefixes, begin, line, PerformStyle::DeclareAction,
                                std::string());
                     return;
+                }
+                // "individual def Flight_248 :> Flight;", "individual flightRecord : Flight_248;": individual in place
+                // of the kind keyword stands for "individual occurrence (def)" (7.9.4)
+                if (Dialect == SysMLTextImporter::Dialect::SysML &&
+                    std::find(prefixes.begin(), prefixes.end(), "individual") != prefixes.end()) {
+                    if (isWord("def")) {
+                        take();
+                        parseDefinition(owner, prefixes, begin, line, ElementKind::OccurrenceDefinition, std::string("def"));
+                        return;
+                    }
+                    if (bareDeclaration) {
+                        parseUsage(owner, ElementKind::OccurrenceUsage, prefixes, begin, line, PerformStyle::DeclareAction,
+                                   std::string());
+                        return;
+                    }
                 }
                 if (peek().Type != TokenType::Identifier) {
                     fallBackToText(owner, begin, line);
@@ -2259,10 +2275,13 @@ namespace StructuraSystems::Diagram {
                                         actionFormAt(declaration) || isWord("fork", declaration) ||
                                         isWord("join", declaration) || isWord("merge", declaration) ||
                                         isWord("decide", declaration);
+                // "then perform action action3;" after "perform action action2;" in a part (swim lane, table 9)
+                const bool performNode = isWord("perform", declaration) && previous != Previous.end() &&
+                                         Model.element(previous->second).kind() == ElementKind::ActionPerformance;
                 if (keyword == "then" && previous != Previous.end() &&
                     ((isWord("event", declaration) && isWord("occurrence", declaration + 1)) ||
                      isWord("occurrence", declaration) || isWord("snapshot", declaration) || isWord("timeslice", declaration) ||
-                     actionNode)) {
+                     actionNode || performNode)) {
                     // "then event occurrence b;", "then timeslice ownership { ... }": b, and a succession from the
                     // previous one (event, occurrence, action, ...) to it
                     const ElementId source = previous->second;
@@ -2272,7 +2291,10 @@ namespace StructuraSystems::Diagram {
                     }
                     const std::size_t before = Model.children(owner).size();
                     const std::string inner = peek().Text;
-                    if (actionNode)
+                    if (performNode) {
+                        take(); // perform
+                        parsePerform(owner, innerPrefixes, begin, line);
+                    } else if (actionNode)
                         parseBehavior(owner, inner, innerPrefixes, begin, line);
                     else
                         parseOccurrence(owner, inner, innerPrefixes, begin, line);
@@ -2283,7 +2305,8 @@ namespace StructuraSystems::Diagram {
                                             line, std::string(), begin, LastEnd, {}, {}, {}, {}, {}, std::nullopt,
                                             children.back(), {}});
                         const auto &added = Model.element(children.back());
-                        if (added.kind() == ElementKind::ActionUsage || added.kind() == ElementKind::ControlNode)
+                        if (added.kind() == ElementKind::ActionUsage || added.kind() == ElementKind::ControlNode ||
+                            added.kind() == ElementKind::ActionPerformance)
                             Model.setDeclaredWithThen(children.back(), true);
                     }
                     return true;
@@ -2529,6 +2552,8 @@ namespace StructuraSystems::Diagram {
                 else if ((keyword == "assume" || keyword == "require") && !isWord("constraint", 1) &&
                          isRequirementKind(ownerKind(owner)))
                     type = keyword == "assume" ? Pending::Type::Assume : Pending::Type::Require;
+                else if (keyword == "event" && !isWord("occurrence", 1) && !isWord("def", 1))
+                    type = Pending::Type::Event; // "event event1;": the shorthand of an event occurrence usage
                 else
                     return false;
                 // exactly "keyword path;"
@@ -2820,17 +2845,24 @@ namespace StructuraSystems::Diagram {
                     if (const auto absolute = resolveFromRoot(path, accept))
                         return absolute;
                 }
-                const auto nearest = resolveNearest(scope, path, accept);
-                return nearest ? nearest : resolveFromRoot(path, accept);
+                bool shadowed = false;
+                const auto nearest = resolveNearest(scope, path, accept, &shadowed);
+                // "part3.p4" in part4, where part4 owns a part3 that only inherits p4: the first name is part4's
+                // part3 (the nearer one hides an outer part3), so no other element is taken from the root
+                if (nearest || shadowed)
+                    return nearest;
+                return resolveFromRoot(path, accept);
             }
 
             std::optional<ElementId> resolveNearest(ElementId scope, const std::vector<std::string> &path,
-                                                    const Accept &accept) const {
+                                                    const Accept &accept, bool *shadowed = nullptr) const {
                 std::optional<ElementId> current;
                 for (ElementId candidate = scope;; candidate = Model.element(candidate).owner()) {
                     if (candidate != RootId && !Model.contains(candidate))
                         break;
                     current = child(candidate, path.front(), path.size() == 1 ? accept : Accept());
+                    if (current && shadowed != nullptr && candidate != RootId && path.size() > 1)
+                        *shadowed = true;
                     if (current || candidate == RootId)
                         break;
                 }
@@ -2878,7 +2910,8 @@ namespace StructuraSystems::Diagram {
                     if (pending.Kind == Pending::Type::Satisfy || pending.Kind == Pending::Type::Verify ||
                         pending.Kind == Pending::Type::Include || pending.Kind == Pending::Type::Frame ||
                         pending.Kind == Pending::Type::Exhibit || pending.Kind == Pending::Type::Assert ||
-                        pending.Kind == Pending::Type::Assume || pending.Kind == Pending::Type::Require) {
+                        pending.Kind == Pending::Type::Assume || pending.Kind == Pending::Type::Require ||
+                        pending.Kind == Pending::Type::Event) {
                         resolveRequirementRelationship(pending);
                         continue;
                     }
@@ -2939,8 +2972,12 @@ namespace StructuraSystems::Diagram {
                                                   : pending.Kind == Pending::Type::Interface ? RelationshipKind::Interface
                                                                                              : RelationshipKind::Flow;
                     const bool nary = pending.Nary || !pending.MoreSecond.empty();
+                    // a named connection next to another one between the same ends ("connection connection1L ... connect
+                    // part1 to part2; connection connection2 ... connect part1 to part2;"): a relationship of its own
+                    const bool named = (kind == RelationshipKind::Connection || kind == RelationshipKind::Interface) &&
+                                       !pending.Name.empty() && sourceFeature.empty() && targetFeature.empty();
                     if (!source || !target ||
-                        !(nary ? RelationshipRules::canRelateAgain(Model, kind, *source, *target)
+                        !(nary || named ? RelationshipRules::canRelateAgain(Model, kind, *source, *target)
                                : RelationshipRules::canRelate(Model, kind, *source, *target, sourceFeature, targetFeature))) {
                         continue; // kept as written (placeholder)
                     }
@@ -2961,12 +2998,19 @@ namespace StructuraSystems::Diagram {
                     const auto previousLost = Report.SkippedConstructs.size();
                     addRelationship(kind, *source, *target, label, pending.Line, pending.Name, pending.TypeName,
                                     pending.Definition, sourceFeature, targetFeature,
-                                    kind == RelationshipKind::Flow && pending.Text == "succession", nary);
+                                    kind == RelationshipKind::Flow && pending.Text == "succession", nary || named);
                     if (Model.relationships().size() == before) {
                         Report.SkippedConstructs.resize(previousLost); // not added: the statement stays text
                         continue;
                     }
                     const RelationshipId added = Model.relationships().back().Id;
+                    // written where it stood: after the member before its statement (kept as placeholder until now)
+                    if (pending.Placeholder && Model.contains(*pending.Placeholder)) {
+                        const ElementId body = Model.element(*pending.Placeholder).owner();
+                        const auto &members = Model.children(body);
+                        const auto at = std::find(members.begin(), members.end(), *pending.Placeholder);
+                        Model.setRelationshipAfter(added, at == members.begin() ? body : *(at - 1));
+                    }
                     try {
                         if (pending.Nary || !more.empty())
                             Model.setExtraEnds(added, {}, more, pending.Nary);
@@ -3156,6 +3200,19 @@ namespace StructuraSystems::Diagram {
                                    !Model.isAncestor(pending.Source, id);
                         });
                         label = std::string(sourceKeyword(kind)) + " " + joinPath(pending.First);
+                        break;
+                    }
+                    case Pending::Type::Event: {
+                        kind = RelationshipKind::Event;
+                        source = Model.contains(pending.Source) ? std::optional<ElementId>(pending.Source) : std::nullopt;
+                        const auto occurrence = ofKind({ElementKind::EventOccurrence, ElementKind::OccurrenceUsage,
+                                                        ElementKind::PartUsage, ElementKind::ItemUsage,
+                                                        ElementKind::ActionUsage, ElementKind::StateUsage});
+                        target = resolve(pending.Scope, pending.First, false, [&](ElementId id) {
+                            return occurrence(id) && id != pending.Source && !Model.isAncestor(id, pending.Source) &&
+                                   !Model.isAncestor(pending.Source, id);
+                        });
+                        label = "event " + joinPath(pending.First);
                         break;
                     }
                     case Pending::Type::Verify:

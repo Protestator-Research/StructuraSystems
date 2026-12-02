@@ -179,6 +179,8 @@ namespace StructuraSystems::Client {
                     return RelationshipKind::Specialization;
                 case DiagramTypes::Interface:
                     return RelationshipKind::Interface;
+                case DiagramTypes::Binding:
+                    return RelationshipKind::Binding;
                 case DiagramTypes::Satisfy:
                     return RelationshipKind::Satisfy;
                 case DiagramTypes::Verify:
@@ -201,6 +203,8 @@ namespace StructuraSystems::Client {
                     return RelationshipKind::Assume;
                 case DiagramTypes::Require:
                     return RelationshipKind::Require;
+                case DiagramTypes::Event:
+                    return RelationshipKind::Event;
                 default:
                     return std::nullopt;
             }
@@ -244,6 +248,8 @@ namespace StructuraSystems::Client {
                     return DiagramTypes::Assume;
                 case RelationshipKind::Require:
                     return DiagramTypes::Require;
+                case RelationshipKind::Event:
+                    return DiagramTypes::Event;
             }
             return DiagramTypes::Connection;
         }
@@ -419,13 +425,14 @@ namespace StructuraSystems::Client {
 
         /// «measurable» for metadata, "/" for derived (UML notation), other prefixes as words (the stereotype words
         /// not, if they are shown as keyword of the node).
-        QString decorate(const Diagram::SysMLElement &element, const QString &name, bool stereotypesShown = false) {
+        QString decorate(const Diagram::SysMLElement &element, const QString &name, bool stereotypesShown = false,
+                         const char *omitted = nullptr) {
             QString metadata;
             QString words;
             bool derived = false;
             for (const auto &prefix: element.prefixes()) {
                 const QString text = QString::fromStdString(prefix);
-                if (stereotypesShown && isStereotypeWord(prefix))
+                if ((stereotypesShown && isStereotypeWord(prefix)) || (omitted != nullptr && prefix == omitted))
                     continue;
                 if (text.startsWith(QLatin1Char('#')))
                     metadata += QStringLiteral("«") + text.mid(1) + QStringLiteral("» ");
@@ -437,6 +444,23 @@ namespace StructuraSystems::Client {
             const QString shortName = element.shortName().empty()
                                       ? QString() : QStringLiteral("<") + QString::fromStdString(element.shortName()) + QStringLiteral("> ");
             return metadata + words + (derived ? QStringLiteral("/") : QString()) + shortName + name;
+        }
+
+        /// "end part end1 : Part1;"
+        bool isEndFeature(const Diagram::SysMLElement &feature) {
+            return std::find(feature.prefixes().begin(), feature.prefixes().end(), "end") != feature.prefixes().end();
+        }
+
+        /// An end of an interface / allocation / connection def: an entry of its ends-compartment.
+        bool isEndOf(const Diagram::SysMLElement &feature, const Diagram::SysMLElement &owner) {
+            const bool endsOwner = owner.kind() == ElementKind::InterfaceDefinition || owner.kind() == ElementKind::AllocationDefinition ||
+                                   Diagram::isConnectionDefinitionKind(owner.kind());
+            return endsOwner && std::find(feature.prefixes().begin(), feature.prefixes().end(), "end") != feature.prefixes().end();
+        }
+
+        /// "individual part p", "individual occurrence o": in the individuals-compartment (8.2.3.9)
+        bool isIndividual(const Diagram::SysMLElement &element) {
+            return std::find(element.prefixes().begin(), element.prefixes().end(), "individual") != element.prefixes().end();
         }
 
         /// A text broken into lines of at most width characters at word boundaries (its own line breaks kept).
@@ -802,6 +826,16 @@ namespace StructuraSystems::Client {
                     {"inherited", QT_TRANSLATE_NOOP("DiagramController", "Inherited parts"),
                      {{"compartment", QT_TRANSLATE_NOOP("DiagramController", "Text (^ in parts)")},
                       {"nodes", QT_TRANSLATE_NOOP("DiagramController", "Nodes (^part1, no text)")}}},
+                    // table 9: "Part performs an action": «perform action» nodes with ◇ line and «perform» arrows /
+                    // compartment 'perform actions'
+                    {"performs", QT_TRANSLATE_NOOP("DiagramController", "Perform actions"),
+                     {{"line", QT_TRANSLATE_NOOP("DiagramController", "Nodes with \u25c7 line, \u00abperform\u00bb arrows")},
+                      {"nested", QT_TRANSLATE_NOOP("DiagramController", "Inside the part (action flow, swim lane)")},
+                      {"compartment", QT_TRANSLATE_NOOP("DiagramController", "Text (perform actions)")}}},
+                    // a performed action of a swim lane: in the action flow of its part, or dragged out of it (◇ line)
+                    {"flow", QT_TRANSLATE_NOOP("DiagramController", "Place of the performed action"),
+                     {{"inside", QT_TRANSLATE_NOOP("DiagramController", "In the action flow of its part")},
+                      {"outside", QT_TRANSLATE_NOOP("DiagramController", "Outside, with \u25c7 line")}}},
                     // table 9: "Part with Ports" / ports compartment
                     {"ports", QT_TRANSLATE_NOOP("DiagramController", "Ports"),
                      {{"border", QT_TRANSLATE_NOOP("DiagramController", "On the border")},
@@ -820,6 +854,16 @@ namespace StructuraSystems::Client {
                     {"relationships", QT_TRANSLATE_NOOP("DiagramController", "Relationships"),
                      {{"line", QT_TRANSLATE_NOOP("DiagramController", "Lines")},
                       {"compartment", QT_TRANSLATE_NOOP("DiagramController", "Text (relationships)")}}},
+                    // table 11 / 12: a connection / interface def as node with compartment 'ends' or as line between the
+                    // definitions of its ends (connection-def-graphical, n-ary-connection-def)
+                    {"connectionDef", QT_TRANSLATE_NOOP("DiagramController", "Connection definition"),
+                     {{"node", QT_TRANSLATE_NOOP("DiagramController", "Node (compartment ends)")},
+                      {"line", QT_TRANSLATE_NOOP("DiagramController", "Line between the end types")}}},
+                    // table 11: "Connection Definition (with direction indication)": an open arrow head at the second end,
+                    // also on the connections defined by it (connection-graphical-2)
+                    {"direction", QT_TRANSLATE_NOOP("DiagramController", "Direction"),
+                     {{"none", QT_TRANSLATE_NOOP("DiagramController", "Without direction")},
+                      {"arrow", QT_TRANSLATE_NOOP("DiagramController", "Arrow to the second end")}}},
                     // table 2: a note with a line / documentation compartment
                     {"docs", QT_TRANSLATE_NOOP("DiagramController", "Doc"),
                      {{"note", QT_TRANSLATE_NOOP("DiagramController", "Note with line")},
@@ -970,6 +1014,15 @@ namespace StructuraSystems::Client {
 
         bool isNodeElement(const Diagram::SemanticModel &model, ElementId id);
 
+        /// "perform action action1;" / "perform action2;" of a part (definition), not "entry action1;" of a state.
+        bool isPerformOfPart(const Diagram::SemanticModel &model, ElementId id) {
+            const auto &element = model.element(id);
+            if (element.kind() != ElementKind::ActionPerformance || element.owner() == RootId ||
+                !element.declaredKeyword().value_or("").empty())
+                return false;
+            return composes(model.element(element.owner()).kind());
+        }
+
         /// A note of its own: a comment, doc or rep (the doc of a requirement or case is its compartment "doc").
         bool isNoteElement(const Diagram::SemanticModel &model, ElementId id) {
             const auto &element = model.element(id);
@@ -999,8 +1052,9 @@ namespace StructuraSystems::Client {
                 return owner == ElementKind::Package || composes(owner);
             }
             // an item, attribute or port on package level: a node («item» marketSurvey); in parts an entry
+            // ... and an event occurrence («event occurrence» event1, the target of an event-edge, table 7)
             if ((element.kind() == ElementKind::ItemUsage || element.kind() == ElementKind::Attribute ||
-                 element.kind() == ElementKind::PortUsage) &&
+                 element.kind() == ElementKind::PortUsage || element.kind() == ElementKind::EventOccurrence) &&
                 (element.owner() == RootId || model.element(element.owner()).kind() == ElementKind::Package))
                 return true;
             if ((element.kind() == ElementKind::ActionUsage || element.kind() == ElementKind::StateUsage) &&
@@ -1166,7 +1220,8 @@ namespace StructuraSystems::Client {
             if (relationship.Kind == RelationshipKind::Frame)
                 label = QStringLiteral("«frame»");
             if (relationship.Kind == RelationshipKind::Exhibit || relationship.Kind == RelationshipKind::Assert ||
-                relationship.Kind == RelationshipKind::Assume || relationship.Kind == RelationshipKind::Require)
+                relationship.Kind == RelationshipKind::Assume || relationship.Kind == RelationshipKind::Require ||
+                relationship.Kind == RelationshipKind::Event)
                 label = QStringLiteral("«") + QString::fromLatin1(Diagram::sourceKeyword(relationship.Kind)) + QStringLiteral("»");
             if (relationship.Kind == RelationshipKind::Allocation)
                 label = (QStringLiteral("«allocate» ") + label).trimmed();
@@ -1651,6 +1706,46 @@ namespace StructuraSystems::Client {
         }
     }
 
+    std::optional<std::vector<DiagramController::ConnectionDefEnd>> DiagramController::connectionDefEnds(ElementId id) const {
+        // the ends of a connection / interface def whose types are shown as nodes: then it can be drawn as line
+        if (Interconnection || !Model.contains(id))
+            return std::nullopt;
+        const auto &definition = Model.element(id);
+        if (!Diagram::isConnectionDefinitionKind(definition.kind()) && definition.kind() != ElementKind::InterfaceDefinition)
+            return std::nullopt;
+        std::vector<ConnectionDefEnd> ends;
+        for (const ElementId child: Model.children(id)) {
+            const auto &end = Model.element(child);
+            if (!isEndFeature(end))
+                continue;
+            std::string type = end.typeName();
+            if (!type.empty() && type.front() == '~')
+                type.erase(0, 1);
+            const auto typed = type.empty() ? std::nullopt : resolveReference(Model, id, type);
+            // (not between connection defs: they could be lines themselves)
+            if (!typed || *typed == id || Diagram::isConnectionDefinitionKind(Model.element(*typed).kind()) ||
+                Model.element(*typed).kind() == ElementKind::InterfaceDefinition || !shownAsNode(*typed))
+                return std::nullopt;
+            QString multiplicity;
+            if (end.multiplicity().has_value())
+                multiplicity = QString::fromStdString(end.multiplicity()->toString());
+            for (const auto &prefix: end.prefixes())
+                if (!prefix.empty() && prefix.front() == '[') // "end [0..1] part end1"
+                    multiplicity = QString::fromStdString(prefix);
+            if (multiplicity.startsWith(QLatin1Char('[')) && multiplicity.endsWith(QLatin1Char(']')))
+                multiplicity = multiplicity.mid(1, multiplicity.size() - 2); // "0..1" at the line end, as in table 11
+            ends.push_back({*typed, child, QString::fromStdString(end.name()), multiplicity});
+        }
+        if (ends.size() < 2)
+            return std::nullopt;
+        return ends;
+    }
+
+    bool DiagramController::directedConnection(ElementId definition) const {
+        return Model.contains(definition) && notationApplies(definition, QStringLiteral("direction")) &&
+               notationOf(definition, QStringLiteral("direction")) == QLatin1String("arrow");
+    }
+
     bool DiagramController::notationApplies(ElementId id, const QString &group) const {
         if (Interconnection || !Model.contains(id))
             return false;
@@ -1694,8 +1789,23 @@ namespace StructuraSystems::Client {
                 return Model.element(feature).kind() == ElementKind::PartUsage && !Model.element(feature).name().empty();
             });
         }
-        if (group == QLatin1String("ports"))
-            return composes(kind) && hasChild([&](ElementId child) { return Model.element(child).kind() == ElementKind::PortUsage; });
+        if (group == QLatin1String("performs"))
+            return composes(kind) && hasChild([&](ElementId child) { return isPerformOfPart(Model, child); });
+        if (group == QLatin1String("flow"))
+            return isPerformOfPart(Model, id) && element.performStyle() == Diagram::PerformStyle::DeclareAction &&
+                   notationApplies(owner, QStringLiteral("performs")) &&
+                   notationOf(owner, QStringLiteral("performs")) == QLatin1String("nested");
+        if (group == QLatin1String("ports")) {
+            if (!composes(kind))
+                return false;
+            if (hasChild([&](ElementId child) { return Model.element(child).kind() == ElementKind::PortUsage; }))
+                return true;
+            // or ports inherited from its definition ("part2 : Part2")
+            const auto inherited = kind == ElementKind::PartUsage || kind == ElementKind::PartDefinition
+                                   ? inheritedFeatures(Model, id) : std::vector<ElementId>();
+            return std::any_of(inherited.begin(), inherited.end(),
+                               [&](ElementId feature) { return Model.element(feature).kind() == ElementKind::PortUsage; });
+        }
         if (group == QLatin1String("typing"))
             return Diagram::isUsageKind(kind) && !element.typeName().empty() && !portAnchor(Model, id);
         if (group == QLatin1String("docs"))
@@ -1705,6 +1815,12 @@ namespace StructuraSystems::Client {
             return isVariation(element) && hasChild([&](ElementId child) {
                        return isVariantElement(Model.element(child)) && isNodeElement(Model, child);
                    });
+        if (group == QLatin1String("connectionDef"))
+            return connectionDefEnds(id).has_value();
+        if (group == QLatin1String("direction"))
+            return (Diagram::isConnectionDefinitionKind(kind) || kind == ElementKind::InterfaceDefinition) &&
+                   std::count_if(Model.children(id).begin(), Model.children(id).end(),
+                                 [&](ElementId child) { return isEndFeature(Model.element(child)); }) == 2;
         if (group == QLatin1String("relationships"))
             return kind != ElementKind::Package && kind != ElementKind::PortUsage && kind != ElementKind::Textual &&
                    kind != ElementKind::Alias && !portAnchor(Model, id) && !relationshipEntries(id).isEmpty();
@@ -1716,10 +1832,71 @@ namespace StructuraSystems::Client {
             // table 3: "P::*" nested (also a library the model does not hold), else an «import» arrow
             return isNestedPackageImport(Model, id, false) || !importedElement(Model, id) ? QStringLiteral("nested")
                                                                                          : QStringLiteral("line");
-        if (group == QLatin1String("features") || group == QLatin1String("specialization"))
+        if (group == QLatin1String("features")) {
+            // a part (def) whose parts are connected / bound inside it ("bind p1 = part2.p2; connect part2.p3 to part3.p4;"):
+            // its interconnection view, the parts drawn inside it (table 9 "Part with graphical compartment"); and so
+            // a part in it that holds one end, if it is drawn inside as well (table 11: part4 inside part2 inside Part1)
+            const auto &element = Model.element(id);
+            const auto inside = [&](ElementId owner, ElementId end) {
+                return end != owner && Model.contains(end) && Model.isAncestor(owner, end);
+            };
+            const ElementId owner = element.owner();
+            const bool ownerNested = owner != RootId &&
+                                     (Model.element(owner).kind() == ElementKind::PartUsage ||
+                                      Model.element(owner).kind() == ElementKind::PartDefinition) &&
+                                     notationApplies(owner, QStringLiteral("features")) &&
+                                     notationOf(owner, QStringLiteral("features")) == QLatin1String("nested");
+            const bool interconnected = (element.kind() == ElementKind::PartUsage || element.kind() == ElementKind::PartDefinition) &&
+                                        std::any_of(Model.relationships().begin(), Model.relationships().end(),
+                                                    [&](const Diagram::Relationship &relationship) {
+                                                        if (relationship.Kind != RelationshipKind::Connection &&
+                                                            relationship.Kind != RelationshipKind::Binding &&
+                                                            relationship.Kind != RelationshipKind::Interface &&
+                                                            relationship.Kind != RelationshipKind::Flow)
+                                                            return false;
+                                                        const bool source = inside(id, relationship.Source);
+                                                        const bool target = inside(id, relationship.Target);
+                                                        if (source && target)
+                                                            return true;
+                                                        return ownerNested && (source || target) &&
+                                                               inside(owner, source ? relationship.Target : relationship.Source);
+                                                    });
+            return interconnected ? QStringLiteral("nested") : QStringLiteral("line");
+        }
+        if (group == QLatin1String("specialization"))
             return QStringLiteral("line");
+        if (group == QLatin1String("connectionDef")) {
+            // the ends-compartment shows no multiplicities (ends-compartment-element = QualifiedName (':' QualifiedName)?),
+            // nor other features: a def with nothing but ends, of which one has a multiplicity, is drawn as the line
+            // that shows them at its ends (table 11 "Connection Definition" with end [0..1] / [1..*])
+            const auto ends = connectionDefEnds(id);
+            if (!ends)
+                return QStringLiteral("node");
+            const auto &children = Model.children(id);
+            const bool onlyEnds = std::all_of(children.begin(), children.end(),
+                                              [&](ElementId child) { return isEndFeature(Model.element(child)); });
+            const bool multiplicities = std::any_of(ends->begin(), ends->end(),
+                                                    [](const ConnectionDefEnd &end) { return !end.Multiplicity.isEmpty(); });
+            return onlyEnds && multiplicities ? QStringLiteral("line") : QStringLiteral("node");
+        }
+        if (group == QLatin1String("direction"))
+            return QStringLiteral("none");
         if (group == QLatin1String("ports"))
             return QStringLiteral("border");
+        if (group == QLatin1String("flow"))
+            return QStringLiteral("inside");
+        if (group == QLatin1String("performs")) {
+            // "perform action action2; then perform action action3;": the action flow inside the part (swim lane,
+            // table 9); otherwise nodes with ◇ lines
+            const bool flow = std::any_of(Model.relationships().begin(), Model.relationships().end(),
+                                          [&](const Diagram::Relationship &relationship) {
+                                              return relationship.Kind == RelationshipKind::Succession &&
+                                                     Model.contains(relationship.Source) &&
+                                                     Model.element(relationship.Source).owner() == id &&
+                                                     isPerformOfPart(Model, relationship.Source);
+                                          });
+            return flow ? QStringLiteral("nested") : QStringLiteral("line");
+        }
         if (group == QLatin1String("inherited"))
             return QStringLiteral("compartment");
         // the variants of a variation in its compartment, as in the tables ("Variants Compartment",
@@ -1914,6 +2091,8 @@ namespace StructuraSystems::Client {
     }
 
     QString DiagramController::notationSubject(const QString &edgeKey) const {
+        if (const auto definition = edgeDefinition(edgeKey); !definition.isEmpty())
+            return definition;
         for (const QLatin1String prefix: {QLatin1String("i:"), QLatin1String("al:"), QLatin1String("t:"), QLatin1String("c:")}) {
             if (!edgeKey.startsWith(prefix))
                 continue;
@@ -1928,6 +2107,15 @@ namespace StructuraSystems::Client {
             return QString::number(id);
         }
         return {};
+    }
+
+    QString DiagramController::edgeDefinition(const QString &edgeKey) const {
+        // "cd:<def>" / "cd:<def>:<end>": the connection / interface def drawn as the line
+        if (!edgeKey.startsWith(QStringLiteral("cd:")))
+            return {};
+        bool ok = false;
+        const ElementId id = edgeKey.mid(3).section(QLatin1Char(':'), 0, 0).toULongLong(&ok);
+        return ok && Model.contains(id) ? QString::number(id) : QString();
     }
 
     QStringList DiagramController::aliasEntries(const QString &id) const {
@@ -1987,8 +2175,19 @@ namespace StructuraSystems::Client {
         return choices;
     }
 
+    bool DiagramController::performOutside(ElementId id) const {
+        return notationApplies(id, QStringLiteral("flow")) && notationOf(id, QStringLiteral("flow")) == QLatin1String("outside");
+    }
+
+    bool DiagramController::carriesContent(ElementId id) const {
+        if (isFrame(id))
+            return true;
+        const auto *node = Nodes->find(id);
+        return node && node->Container && nestedFeatures(id);
+    }
+
     bool DiagramController::detachedFromOwner(ElementId id) const {
-        return (notationApplies(id, QStringLiteral("packages")) &&
+        return performOutside(id) || (notationApplies(id, QStringLiteral("packages")) &&
                 notationOf(id, QStringLiteral("packages")) == QLatin1String("line")) ||
                (notationApplies(id, QStringLiteral("qualified")) &&
                 notationOf(id, QStringLiteral("qualified")) == QLatin1String("qualified"));
@@ -2007,8 +2206,12 @@ namespace StructuraSystems::Client {
     }
 
     bool DiagramController::nestedFeatures(ElementId id) const {
-        return !Interconnection && notationApplies(id, QStringLiteral("features")) &&
-               notationOf(id, QStringLiteral("features")) == QLatin1String("nested");
+        if (Interconnection)
+            return false;
+        return (notationApplies(id, QStringLiteral("features")) &&
+                notationOf(id, QStringLiteral("features")) == QLatin1String("nested")) ||
+               (notationApplies(id, QStringLiteral("performs")) &&
+                notationOf(id, QStringLiteral("performs")) == QLatin1String("nested"));
     }
 
     std::vector<ElementId> DiagramController::layoutChildren(ElementId owner) const {
@@ -2077,7 +2280,11 @@ namespace StructuraSystems::Client {
             return {};
         }
         // an item onto the canvas (or into a package): "item item1 : Item1;" on package level, as a part
-        const bool itemOnCanvas = tool == DiagramTypes::ToolItem && !toId(nodeIdAt(point, std::nullopt, false));
+        // an event onto the canvas: "event occurrence event1;" on package level, the target of an event-edge (table 7)
+        // an action onto the canvas: "action action2;" on package level, performed by a part («perform» arrow, table 9)
+        const bool itemOnCanvas = (tool == DiagramTypes::ToolItem || tool == DiagramTypes::ToolEvent ||
+                                   tool == DiagramTypes::ToolAction) &&
+                                  !toId(nodeIdAt(point, std::nullopt, false));
         if (isFeatureTool(tool) && !itemOnCanvas) {
             auto partId = toId(nodeIdAt(point, std::nullopt, false));
             // a filter onto a package frame: "filter @Safety;" in the package
@@ -2109,12 +2316,16 @@ namespace StructuraSystems::Client {
         }
         if (tool == DiagramTypes::ToolStatement)
             return addStatement(point);
+        if (tool == DiagramTypes::ToolConnectionUsage)
+            return addConnectionBox(point);
         if (tool == DiagramTypes::ToolComment || tool == DiagramTypes::ToolDocumentation ||
             tool == DiagramTypes::ToolRepresentation || tool == DiagramTypes::ToolDocumentationInside)
             return addAnnotation(tool, point);
         static const std::map<int, ElementKind> NodeTools = {
                 {DiagramTypes::ToolPart, ElementKind::PartUsage},
                 {DiagramTypes::ToolItem, ElementKind::ItemUsage},
+                {DiagramTypes::ToolEvent, ElementKind::EventOccurrence},
+                {DiagramTypes::ToolAction, ElementKind::ActionUsage},
                 {DiagramTypes::ToolPartDefinition, ElementKind::PartDefinition},
                 {DiagramTypes::ToolPackage, ElementKind::Package},
                 {DiagramTypes::ToolConstraintDefinition, ElementKind::ConstraintDefinition},
@@ -2187,6 +2398,8 @@ namespace StructuraSystems::Client {
                                  : kind == ElementKind::AnalysisUsage ? "analysis"
                                  : kind == ElementKind::PartUsage ? "part"
                                  : kind == ElementKind::ItemUsage ? "item"
+                                 : kind == ElementKind::EventOccurrence ? "event"
+                                 : kind == ElementKind::ActionUsage ? "action"
                                  : kind == ElementKind::PartDefinition ? "Part"
                                  : kind == ElementKind::ConstraintDefinition ? "Constraint"
                                  : kind == ElementKind::CalcDefinition ? "Calc"
@@ -2391,6 +2604,297 @@ namespace StructuraSystems::Client {
             return {};
         emit statusMessage(tr("Added a SysML statement - write any SysML v2 text into it."));
         return QString::number(*id);
+    }
+
+    // ------------------------------------------------------------------ connection as box / as line (table 11)
+
+    QString DiagramController::addConnectionBox(const QPointF &point) {
+        // into the part (def) or package under the mouse, else top level: "connection connection1 { }"; arrows from it
+        // to parts add its ends
+        ElementId owner = RootId;
+        if (const auto node = toId(nodeIdAt(point, std::nullopt, false));
+            node && (Model.element(*node).kind() == ElementKind::PartDefinition || Model.element(*node).kind() == ElementKind::PartUsage ||
+                     Model.element(*node).kind() == ElementKind::Package))
+            owner = *node;
+        else if (const auto frame = frameAt(point, std::nullopt); frame && RelationshipRules::canOwn(Model, *frame, ElementKind::Textual))
+            owner = *frame;
+        const std::string name = uniqueName("connection", owner);
+        std::optional<ElementId> id;
+        if (!runModelChange([&] {
+                id = Model.addElement(ElementKind::Textual, name, owner);
+                Model.setText(*id, "connection " + name + " {\n}", "connection", name);
+                if (owner == RootId || Model.element(owner).kind() == ElementKind::Package)
+                    PendingPositions[*id] = QPointF(std::max<qreal>(0, point.x() - 70), std::max<qreal>(0, point.y() - 25));
+            }))
+            return {};
+        emit statusMessage(tr("Added a connection - draw arrows from it to the parts it connects (its ends); "
+                              "right-click: show as line."));
+        return QString::number(*id);
+    }
+
+    bool DiagramController::isConnectionBox(ElementId id) const {
+        if (!Model.contains(id))
+            return false;
+        const auto &element = Model.element(id);
+        return element.kind() == ElementKind::Textual && element.keyword() == "connection" &&
+               element.text().find('{') != std::string::npos;
+    }
+
+    bool DiagramController::isConnectionBoxNode(const QString &id) const {
+        const auto element = toId(id);
+        return element && isConnectionBox(*element);
+    }
+
+    std::vector<std::string> DiagramController::definitionEndNames(ElementId context, const std::string &typeName) const {
+        // the ends of the connection def it is typed by, in their order
+        std::vector<std::string> names;
+        if (typeName.empty())
+            return names;
+        const auto definition = resolveReference(Model, context, typeName);
+        if (!definition || !Diagram::isConnectionDefinitionKind(Model.element(*definition).kind()))
+            return names;
+        for (const ElementId child: Model.children(*definition))
+            if (isEndFeature(Model.element(child)))
+                names.push_back(Model.element(child).name());
+        return names;
+    }
+
+    std::optional<DiagramController::ConnectionBox> DiagramController::readConnectionBox(ElementId id) const {
+        // "connection [name] [: Type] { end [mult] [part] [role] ::> reference; ... }"
+        if (!isConnectionBox(id))
+            return std::nullopt;
+        const QString text = QString::fromStdString(Model.element(id).text());
+        const int open = text.indexOf(QLatin1Char('{'));
+        const int close = text.lastIndexOf(QLatin1Char('}'));
+        if (close < open)
+            return std::nullopt;
+        ConnectionBox box;
+        QString header = text.left(open).simplified();
+        if (!header.startsWith(QLatin1String("connection")))
+            return std::nullopt;
+        header = header.mid(10).trimmed();
+        const int colon = header.indexOf(QLatin1Char(':'));
+        box.Name = (colon < 0 ? header : header.left(colon)).trimmed().toStdString();
+        if (colon >= 0)
+            box.TypeName = header.mid(colon + 1).trimmed().toStdString();
+        if (QString::fromStdString(box.Name).contains(QLatin1Char(' ')) || QString::fromStdString(box.TypeName).contains(QLatin1Char(' ')))
+            box.Further = true; // more in the declaration than name and type (specializations, ...)
+        static const QRegularExpression endPattern(
+                QStringLiteral("^end\\s+(\\[[^\\]]*\\]\\s*)?(?:(?:ref\\s+)?(?:part|port|item|occurrence)\\s+)?(\\w*)\\s*::>\\s*([\\w.:']+)$"));
+        for (const QString &statement: text.mid(open + 1, close - open - 1).split(QLatin1Char(';'))) {
+            const QString simplified = statement.simplified();
+            if (simplified.isEmpty())
+                continue;
+            const auto match = endPattern.match(simplified);
+            if (!match.hasMatch()) {
+                box.Further = true;
+                continue;
+            }
+            ConnectionBox::End end;
+            end.Multiplicity = match.captured(1).trimmed().toStdString();
+            end.Role = match.captured(2).toStdString();
+            end.Reference = match.captured(3).toStdString();
+            box.Ends.push_back(end);
+        }
+        return box;
+    }
+
+    bool DiagramController::addConnectionEnd(ElementId box, ElementId target) {
+        const auto read = readConnectionBox(box);
+        if (!read || !Model.contains(target))
+            return false;
+        const ElementKind kind = Model.element(target).kind();
+        const char *keyword = kind == ElementKind::PortUsage ? "port" : kind == ElementKind::ItemUsage ? "item"
+                              : kind == ElementKind::OccurrenceUsage ? "occurrence" : "part";
+        if (kind != ElementKind::PartUsage && kind != ElementKind::PortUsage && kind != ElementKind::ItemUsage &&
+            kind != ElementKind::OccurrenceUsage) {
+            emit statusMessage(tr("A connection connects parts, ports, items or occurrences."));
+            return false;
+        }
+        // the role: the end of the connection def it is typed by, else end1, end2, ...
+        const ElementId owner = Model.element(box).owner();
+        const auto names = definitionEndNames(owner, read->TypeName);
+        const std::size_t index = read->Ends.size();
+        const std::string role = index < names.size() ? names[index] : "end" + std::to_string(index + 1);
+        std::string text = Model.element(box).text();
+        const auto close = text.rfind('}');
+        std::string line = "    end " + std::string(keyword) + " " + role + " ::> " +
+                           Diagram::SysMLCodeGenerator::reference(Model, owner, target) + ";\n";
+        if (close > 0 && text[close - 1] != '\n')
+            line = "\n" + line;
+        text.insert(close, line);
+        const std::string name = Model.element(box).name();
+        return runModelChange([&] { Model.setText(box, text, "connection", name); });
+    }
+
+    bool DiagramController::addConnectionEndTo(const QString &edgeKey, ElementId end) {
+        // "r:<id>" (a binary line) or "n:<id>:<k>" (a line to the dot of an n-ary one)
+        if (!edgeKey.startsWith(QStringLiteral("r:")) && !edgeKey.startsWith(QStringLiteral("n:")))
+            return false;
+        bool ok = false;
+        const auto id = edgeKey.mid(2).section(QLatin1Char(':'), 0, 0).toULongLong(&ok);
+        if (!ok || !Model.containsRelationship(id) || !Model.contains(end))
+            return false;
+        const auto relationship = Model.relationship(id); // a copy: changed below
+        if (relationship.Kind != RelationshipKind::Connection)
+            return false;
+        const ElementKind kind = Model.element(end).kind();
+        if (kind != ElementKind::PartUsage && kind != ElementKind::PortUsage && kind != ElementKind::ItemUsage &&
+            kind != ElementKind::OccurrenceUsage) {
+            emit statusMessage(tr("A connection connects parts, ports, items or occurrences."));
+            return true;
+        }
+        const auto ends = endsOf(relationship);
+        if (std::find(ends.begin(), ends.end(), end) != ends.end()) {
+            emit statusMessage(tr("It is an end of this connection already."));
+            return true;
+        }
+        if (!relationship.SourceFeature.empty() || !relationship.TargetFeature.empty() ||
+            !relationship.SourceMultiplicity.empty() || !relationship.TargetMultiplicity.empty()) {
+            emit statusMessage(tr("A connection with more than two ends cannot show multiplicities or features of its ends "
+                                  "(connect (a, b, c)) - remove them first."));
+            return true;
+        }
+        auto targets = relationship.ExtraTargets;
+        targets.push_back(end);
+        if (runModelChange([&] { Model.setExtraEnds(id, relationship.ExtraSources, targets, true); }))
+            emit statusMessage(tr("One more end of the connection: connect (%1).")
+                                       .arg([&] {
+                                           QStringList names;
+                                           for (const ElementId e: endsOf(Model.relationship(id)))
+                                               names.append(QString::fromStdString(Model.element(e).name()));
+                                           return names.join(QStringLiteral(", "));
+                                       }()));
+        return true;
+    }
+
+    QString DiagramController::connectionLineProblem(const QString &id) const {
+        const auto element = toId(id);
+        const auto box = element ? readConnectionBox(*element) : std::nullopt;
+        if (!box)
+            return tr("This is no connection.");
+        if (box->Further)
+            return tr("The connection holds more than its ends (attributes, ...): a line cannot show them.");
+        if (box->Ends.size() < 2)
+            return tr("The connection needs two ends first - draw arrows from it to the parts it connects.");
+        // the role names: those of its definition (end1, end2 without one), else they would be lost on the line
+        const ElementId owner = Model.element(*element).owner();
+        const auto names = definitionEndNames(owner, box->TypeName);
+        for (std::size_t i = 0; i < box->Ends.size(); ++i) {
+            const std::string expected = i < names.size() ? names[i] : "end" + std::to_string(i + 1);
+            if (!box->Ends[i].Role.empty() && box->Ends[i].Role != expected)
+                return tr("The end '%1' is named differently from its definition ('%2'): a line cannot show that.")
+                        .arg(QString::fromStdString(box->Ends[i].Role), QString::fromStdString(expected));
+            if (!resolveReference(Model, owner, box->Ends[i].Reference))
+                return tr("'%1' is not found.").arg(QString::fromStdString(box->Ends[i].Reference));
+        }
+        if (box->Ends.size() > 2 && std::any_of(box->Ends.begin(), box->Ends.end(), [](const auto &end) { return !end.Multiplicity.empty(); }))
+            return tr("A line with more than two ends cannot show multiplicities.");
+        return {};
+    }
+
+    void DiagramController::showConnectionAsLine(const QString &id) {
+        if (const QString problem = connectionLineProblem(id); !problem.isEmpty()) {
+            emit statusMessage(problem);
+            return;
+        }
+        const ElementId box = *toId(id);
+        const auto read = *readConnectionBox(box);
+        const ElementId owner = Model.element(box).owner();
+        std::vector<ElementId> ends;
+        for (const auto &end: read.Ends)
+            ends.push_back(*resolveReference(Model, owner, end.Reference));
+        const auto &siblings = Model.children(owner);
+        const auto at = std::find(siblings.begin(), siblings.end(), box);
+        const ElementId after = at == siblings.begin() ? owner : *(at - 1);
+        bool done = false;
+        runModelChange([&] {
+            // "connection c : C connect [m] a to [m] b;" in the place of the box
+            const auto relationship = Model.addFurtherRelationship(RelationshipKind::Connection, ends[0], ends[1]);
+            Model.setRelationshipLabel(relationship, read.Name, read.TypeName);
+            if (ends.size() > 2)
+                Model.setExtraEnds(relationship, {}, std::vector<ElementId>(ends.begin() + 2, ends.end()), true);
+            else if (!read.Ends[0].Multiplicity.empty() || !read.Ends[1].Multiplicity.empty())
+                Model.setEndMultiplicities(relationship, read.Ends[0].Multiplicity, read.Ends[1].Multiplicity);
+            Model.setRelationshipAfter(relationship, after);
+            Model.removeElement(box);
+            done = true;
+        });
+        if (done)
+            emit statusMessage(tr("The connection is drawn as line now (right-click on it: show as box)."));
+    }
+
+    bool DiagramController::canShowConnectionAsBox(const QString &edgeKey) const {
+        if (!edgeKey.startsWith(QStringLiteral("r:")))
+            return false;
+        bool ok = false;
+        const auto id = edgeKey.mid(2).toULongLong(&ok);
+        if (!ok || !Model.containsRelationship(id))
+            return false;
+        const auto &relationships = Model.relationships();
+        const auto relationship = std::find_if(relationships.begin(), relationships.end(), [&](const auto &r) { return r.Id == id; });
+        return relationship != relationships.end() && relationship->Kind == RelationshipKind::Connection &&
+               relationship->ExtraSources.empty();
+    }
+
+    void DiagramController::showConnectionAsBox(const QString &edgeKey) {
+        if (!canShowConnectionAsBox(edgeKey))
+            return;
+        const auto id = edgeKey.mid(2).toULongLong();
+        const auto &relationships = Model.relationships();
+        const Diagram::Relationship relationship =
+                *std::find_if(relationships.begin(), relationships.end(), [&](const auto &r) { return r.Id == id; });
+        // declared where the line is written: the innermost element owning all ends
+        const auto ends = endsOf(relationship);
+        ElementId owner = Model.element(ends.front()).owner();
+        for (const ElementId end: ends)
+            while (owner != RootId && !Model.isAncestor(owner, end))
+                owner = Model.element(owner).owner();
+        if (relationship.Context)
+            owner = *relationship.Context;
+        const auto names = definitionEndNames(owner, relationship.TypeName);
+        std::string text = "connection";
+        if (!relationship.Name.empty())
+            text += " " + relationship.Name;
+        if (!relationship.TypeName.empty())
+            text += " : " + relationship.TypeName;
+        text += " {\n";
+        for (std::size_t i = 0; i < ends.size(); ++i) {
+            const ElementKind kind = Model.element(ends[i]).kind();
+            const char *keyword = kind == ElementKind::PortUsage ? "port" : kind == ElementKind::ItemUsage ? "item"
+                                  : kind == ElementKind::OccurrenceUsage ? "occurrence" : "part";
+            const std::string &multiplicity = i == 0 ? relationship.SourceMultiplicity : i == 1 ? relationship.TargetMultiplicity
+                                                                                               : std::string();
+            const std::string &feature = i == 0 ? relationship.SourceFeature : i == 1 ? relationship.TargetFeature : std::string();
+            text += "    end " + (multiplicity.empty() ? std::string() : multiplicity + " ") + keyword + " " +
+                    (i < names.size() ? names[i] : "end" + std::to_string(i + 1)) + " ::> " +
+                    Diagram::SysMLCodeGenerator::reference(Model, owner, ends[i]) + (feature.empty() ? std::string() : "." + feature) + ";\n";
+        }
+        text += "}";
+        // in its place in the text: after the member it was written after
+        std::optional<std::size_t> index;
+        if (relationship.After) {
+            const auto &siblings = Model.children(owner);
+            if (*relationship.After == owner)
+                index = 0;
+            else if (const auto at = std::find(siblings.begin(), siblings.end(), *relationship.After); at != siblings.end())
+                index = std::size_t(at - siblings.begin()) + 1;
+        }
+        QPointF center;
+        if (const auto *a = Nodes->find(ends.front()); a)
+            if (const auto *b = Nodes->find(ends.back()); b)
+                center = (a->Rect.center() + b->Rect.center()) / 2;
+        const std::string name = relationship.Name;
+        runModelChange([&] {
+            Model.removeRelationship(id);
+            const ElementId box = Model.addElement(ElementKind::Textual, name, owner);
+            Model.setText(box, text, "connection", name);
+            if (index)
+                Model.setChildIndex(box, *index);
+            if (!center.isNull() && (owner == RootId || Model.element(owner).kind() == ElementKind::Package))
+                PendingPositions[box] = center + QPointF(-80, 40);
+        });
+        emit statusMessage(tr("The connection is drawn as box now (right-click on it: show as line)."));
     }
 
     std::optional<ElementId> DiagramController::addFeatureTo(int tool, ElementId owner) {
@@ -2818,6 +3322,60 @@ namespace StructuraSystems::Client {
         }
     }
 
+    std::optional<ElementId> DiagramController::performedAction(ElementId perform) const {
+        if (!Model.contains(perform) || Model.element(perform).owner() == RootId)
+            return std::nullopt;
+        const auto &element = Model.element(perform);
+        // looked up from the owner of the part: the perform itself carries the name of the action (as do the
+        // performs of the owners: "perform providePower.generateTorque" in a part of vehicle_b)
+        std::optional<ElementId> action;
+        for (ElementId context = Model.element(element.owner()).owner();;) {
+            action = resolveReference(Model, context, element.name());
+            const auto segments = SysMLTextImporter::splitReference(element.name());
+            const auto first = segments.empty() ? std::nullopt : resolveReference(Model, context, segments.front());
+            if (!first || Model.element(*first).kind() != ElementKind::ActionPerformance || context == RootId ||
+                Model.element(*first).owner() == RootId)
+                break;
+            const ElementId outer = Model.element(Model.element(*first).owner()).owner();
+            action.reset();
+            if (outer == context || (outer != RootId && !Model.isAncestor(outer, context)))
+                break; // found itself (or a perform further in): not an action that is shown
+            context = outer;
+        }
+        return action;
+    }
+
+    bool DiagramController::performDrawnAsArrow(ElementId id) const {
+        if (Interconnection || !Model.contains(id) || !isPerformOfPart(Model, id))
+            return false;
+        const auto &element = Model.element(id);
+        if (element.performStyle() != Diagram::PerformStyle::ReferenceAction ||
+            notationOf(element.owner(), QStringLiteral("performs")) == QLatin1String("compartment"))
+            return false;
+        const auto action = performedAction(id);
+        return action && *action != element.owner() && shownAsNode(*action) && shownAsNode(element.owner());
+    }
+
+    bool DiagramController::performActionNode(ElementId id) const {
+        if (Interconnection || !Model.contains(id) || !isPerformOfPart(Model, id))
+            return false;
+        const auto &element = Model.element(id);
+        return element.performStyle() == Diagram::PerformStyle::DeclareAction &&
+               notationOf(element.owner(), QStringLiteral("performs")) != QLatin1String("compartment");
+    }
+
+    bool DiagramController::inheritedPortsOnBorder(ElementId id) const {
+        // a part drawn as node with its ports on the border (not as compartment 'ports', table 9)
+        if (Interconnection)
+            return true;
+        // (a part definition as well: its inherited ports beside its own ones, "Part2 :> Part1")
+        if (!Model.contains(id) || (Model.element(id).kind() != ElementKind::PartUsage &&
+                                    Model.element(id).kind() != ElementKind::PartDefinition))
+            return false;
+        return !(notationApplies(id, QStringLiteral("ports")) &&
+                 notationOf(id, QStringLiteral("ports")) == QLatin1String("compartment"));
+    }
+
     bool DiagramController::shownAsNode(ElementId id) const {
         if (!Interconnection) {
             if (!Model.contains(id))
@@ -2857,6 +3415,13 @@ namespace StructuraSystems::Client {
             if (owner != RootId && element.kind() == ElementKind::PortUsage && notationApplies(owner, QStringLiteral("ports")) &&
                 notationOf(owner, QStringLiteral("ports")) == QLatin1String("compartment"))
                 return false;
+            // a connection / interface def drawn as line between the definitions of its ends (table 11)
+            if (notationApplies(id, QStringLiteral("connectionDef")) &&
+                notationOf(id, QStringLiteral("connectionDef")) == QLatin1String("line"))
+                return false;
+            // "perform action action1;" of a part: a «perform action» node with a ◇ line (table 9)
+            if (performActionNode(id))
+                return !ViewElement || ViewKeep.count(id) > 0;
             return isNodeElement(Model, id) && (!ViewElement || ViewKeep.count(id) > 0);
         }
         const auto context = interconnectionContext();
@@ -2965,7 +3530,7 @@ namespace StructuraSystems::Client {
         AutoLayout = false;
         Nodes->setRect(row, QRectF(position, old.size()));
         translatePorts(*elementId, delta);
-        if (isFrame(*elementId))
+        if (carriesContent(*elementId)) // a package, or a part drawn around its parts / its action flow
             moveFrameContent(*elementId, delta);
     }
 
@@ -3070,11 +3635,13 @@ namespace StructuraSystems::Client {
     void DiagramController::moveFrameContent(ElementId frame, const QPointF &delta) {
         for (const ElementId child: Model.children(frame)) {
             const int row = Nodes->indexOf(child);
-            if (row < 0)
+            if (row < 0 || detachedFromOwner(child)) // drawn outside of it (⊕ line, ◇ line)
                 continue;
+            if (!isFrame(frame) && portAnchor(Model, child))
+                continue; // its ports move with it already
             Nodes->setRect(row, Nodes->nodes()[std::size_t(row)].Rect.translated(delta));
             translatePorts(child, delta);
-            if (isFrame(child))
+            if (carriesContent(child))
                 moveFrameContent(child, delta);
         }
     }
@@ -3082,6 +3649,7 @@ namespace StructuraSystems::Client {
     void DiagramController::finishMove(const QString &id) {
         if (const auto elementId = toId(id))
             updateContainment(*elementId);
+        settlePorts(); // ports facing what they are connected to from where the parts are now
         emit layoutEdited();
     }
 
@@ -3100,6 +3668,22 @@ namespace StructuraSystems::Client {
         if (ownedInTree && !composes(Model.element(owner).kind()) && !isVariation(Model.element(owner)))
             return; // (the variant of a variation can be moved out of it)
 
+        // a performed action of a swim lane: dragged out of its part it is drawn outside (◇ line), dragged back in it
+        // is in the action flow again - it stays the part's either way (table 9)
+        if (notationApplies(id, QStringLiteral("flow"))) {
+            const auto *node = Nodes->find(id);
+            const auto *ownerNode = Nodes->find(owner);
+            if (node && ownerNode) {
+                const bool inside = ownerNode->Rect.contains(node->Rect.center());
+                const QString wanted = inside ? QStringLiteral("inside") : QStringLiteral("outside");
+                if (notationOf(id, QStringLiteral("flow")) != wanted) {
+                    setNotation(QString::number(id), QStringLiteral("flow"), wanted);
+                    if (inside)
+                        fitIntoFrame(id, owner);
+                }
+            }
+            return;
+        }
         // a package drawn beside its package (⊕ line) / an element alone with its qualified name stays in it
         if (detachedFromOwner(id))
             return;
@@ -3274,6 +3858,13 @@ namespace StructuraSystems::Client {
             layout.insert(QStringLiteral("@notations"), notations);
         if (AutoLayout)
             return layout;
+        // the ports placed by hand (the others go to their slot, facing what they are connected to)
+        QJsonArray placedPorts;
+        for (const auto &node: Nodes->nodes()) {
+            if (node.Kind == DiagramTypes::PortNode && Model.contains(node.Id) && AutoPlacedPorts.count(node.Id) == 0)
+                placedPorts.append(DiagramLayout::keyOf(Model, node.Id));
+        }
+        layout.insert(QStringLiteral("@placedPorts"), placedPorts);
         for (const auto &node: Nodes->nodes()) {
             if (!Model.contains(node.Id))
                 continue;
@@ -3325,6 +3916,11 @@ namespace StructuraSystems::Client {
             Measured.clear();
             syncNow();
         }
+        // the ports placed by hand; a layout from before knows none: all go to their slot
+        std::set<QString> placed;
+        for (const auto &value: layout.value(QStringLiteral("@placedPorts")).toArray())
+            placed.insert(value.toString());
+        const auto placedByHand = [&](const QString &key) { return placed.count(key) > 0; };
         bool applied = false;
         for (auto it = layout.begin(); it != layout.end(); ++it) {
             const auto element = byKey.find(it.key());
@@ -3339,12 +3935,16 @@ namespace StructuraSystems::Client {
             if (node.Kind == DiagramTypes::PackageNode)
                 size = DiagramLayout::sizeOf(it.value()).value_or(size);
             Nodes->setRect(row, QRectF(*position, size));
-            AutoPlacedPorts.erase(element->second);
+            if (node.Kind != DiagramTypes::PortNode || placedByHand(it.key()))
+                AutoPlacedPorts.erase(element->second);
+            else
+                AutoPlacedPorts.insert(element->second);
             applied = true;
         }
         if (applied) {
             AutoLayout = false;
             repairContainment(); // what has no stored place (shown again by its notation) inside its package
+            settlePorts();       // the inherited ports (no stored place) on their parts where these are now
         } else if (notations) {
             layoutAll(); // the automatic layout, with the notations
         }
@@ -3535,8 +4135,9 @@ namespace StructuraSystems::Client {
             return;
         }
         if (key.startsWith(QStringLiteral("cd:"))) {
-            // the line of a connection definition stands for its ends: they are edited in the definition
-            emit statusMessage(tr("The line shows the ends of the connection definition - edit or delete the definition."));
+            // the line is the connection / interface def (drawn as line, table 11): it goes with its ends
+            if (const auto definition = toId(edgeDefinition(key)))
+                runModelChange([&] { Model.removeElement(*definition); });
             return;
         }
         const auto relationship = key.mid(2).toULongLong(&ok);
@@ -3578,7 +4179,8 @@ namespace StructuraSystems::Client {
             const auto to = edgeEnd(target);
             if (!from || !to || source == target)
                 return kinds;
-            for (const int kind: {int(DiagramTypes::Connection), int(DiagramTypes::Flow), int(DiagramTypes::Interface)}) {
+            for (const int kind: {int(DiagramTypes::Connection), int(DiagramTypes::Binding), int(DiagramTypes::Flow),
+                                  int(DiagramTypes::Interface)}) {
                 if (RelationshipRules::canRelate(Model, *toRelationshipKind(kind), from->first, to->first, from->second,
                                                  to->second))
                     kinds.append(kind);
@@ -3599,11 +4201,11 @@ namespace StructuraSystems::Client {
         if (composable && Model.element(*targetId).owner() != *sourceId && RelationshipRules::canReparent(Model, *targetId, *sourceId))
             kinds.append(int(DiagramTypes::Composition));
 
-        for (const int kind: {int(DiagramTypes::Connection), int(DiagramTypes::Flow), int(DiagramTypes::Interface),
-                              int(DiagramTypes::Specialization), int(DiagramTypes::Satisfy), int(DiagramTypes::Verify),
+        for (const int kind: {int(DiagramTypes::Connection), int(DiagramTypes::Binding), int(DiagramTypes::Flow),
+                              int(DiagramTypes::Interface), int(DiagramTypes::Specialization), int(DiagramTypes::Satisfy), int(DiagramTypes::Verify),
                               int(DiagramTypes::Include), int(DiagramTypes::Allocation), int(DiagramTypes::Dependency),
                               int(DiagramTypes::Frame), int(DiagramTypes::Exhibit), int(DiagramTypes::Assert),
-                              int(DiagramTypes::Assume), int(DiagramTypes::Require)}) {
+                              int(DiagramTypes::Assume), int(DiagramTypes::Require), int(DiagramTypes::Event)}) {
             if (RelationshipRules::canRelate(Model, *toRelationshipKind(kind), *sourceId, *targetId))
                 kinds.append(kind);
         }
@@ -3634,6 +4236,14 @@ namespace StructuraSystems::Client {
         if (sourceKind == ElementKind::Package && !Model.isAncestor(*sourceId, *targetId) &&
             !Model.isAncestor(*targetId, *sourceId))
             kinds.append(int(DiagramTypes::Import));
+        // the action flow of a part (swim lane, table 9): "perform action action2; then perform action action3;" -
+        // from a performed action to the one declared right after it
+        if (!Interconnection && isPerformOfPart(Model, *sourceId) && isPerformOfPart(Model, *targetId) &&
+            Model.element(*sourceId).owner() == Model.element(*targetId).owner() &&
+            Model.element(*targetId).performStyle() == Diagram::PerformStyle::DeclareAction &&
+            RelationshipRules::previousSuccessionEnd(Model, *targetId) == sourceId &&
+            RelationshipRules::canRelate(Model, RelationshipKind::Succession, *sourceId, *targetId))
+            kinds.append(int(DiagramTypes::Succession));
         // a part performs an action of an action tree ("perform providePower.generateTorque;")
         if (isPartLike(sourceKind) && targetKind == ElementKind::ActionUsage && !Model.isAncestor(*sourceId, *targetId)) {
             std::string path = Model.element(*targetId).name();
@@ -3666,7 +4276,9 @@ namespace StructuraSystems::Client {
         const bool special = kind == DiagramTypes::Composition || kind == DiagramTypes::DefinedBy ||
                              kind == DiagramTypes::Import || kind == DiagramTypes::Performs ||
                              kind == DiagramTypes::Annotation || kind == DiagramTypes::ReferenceSubsetting ||
-                             kind == DiagramTypes::Expose;
+                             kind == DiagramTypes::Expose ||
+                             (kind == DiagramTypes::Succession && toId(source) && Model.contains(*toId(source)) &&
+                              isPerformOfPart(Model, *toId(source)));
         if (!sourceId || !targetId || (!special && !toRelationshipKind(kind)))
             return false;
         if (special && kind != DiagramTypes::Composition && !allowedEdgeKinds(source, target).contains(kind))
@@ -3687,6 +4299,10 @@ namespace StructuraSystems::Client {
                     target += "::*";
                 Model.setTarget(import, target);
                 Model.setPrefixes(import, {"private"});
+            } else if (kind == DiagramTypes::Succession) {
+                // written "then perform action action3;" (swim lane)
+                Model.addRelationship(RelationshipKind::Succession, *sourceId, *targetId);
+                Model.setDeclaredWithThen(*targetId, true);
             } else if (kind == DiagramTypes::Expose) {
                 // "expose Vehicles::vehicle;" ("::*" for the members of a package)
                 const ElementId expose = Model.addElement(ElementKind::Expose, "", *sourceId);
@@ -3715,6 +4331,12 @@ namespace StructuraSystems::Client {
                     Model.setPerformsPath(perform, true);
             } else {
                 Model.addRelationship(*toRelationshipKind(kind), *sourceId, *targetId);
+                // the specialization added later: what is named like a feature now inherited redefines it
+                if (kind == DiagramTypes::Specialization) {
+                    const auto children = Model.children(*sourceId);
+                    for (const ElementId child: children)
+                        redefineIfInherited(child);
+                }
             }
         });
         if (ok)
@@ -3813,7 +4435,31 @@ namespace StructuraSystems::Client {
             return {};
         const QString target = nodeIdAt(QPointF(x, y), sourceId, false);
         if (target.isEmpty()) {
-            emit statusMessage(tr("Release the arrow over another element."));
+            // onto the line (or the dot) of a connection: one more end of it ("connect (part1, part2, part3)")
+            QString edge = edgeAt(x, y);
+            if (edge.isEmpty()) {
+                // (a thin line is hard to hit with the arrow: a little more room than for a click)
+                qreal best = 14.0;
+                for (const auto &candidate: Edges->edges()) {
+                    if (!Nodes->find(candidate.Source) || !Nodes->find(candidate.Target))
+                        continue;
+                    const qreal distance = EdgeRouting::distanceToRoute(QPointF(x, y),
+                                                                         EdgeRouting::routeOf(*Nodes, Edges->edges(), candidate));
+                    if (distance < best) {
+                        best = distance;
+                        edge = candidate.Key;
+                    }
+                }
+            }
+            if (!edge.isEmpty() && addConnectionEndTo(edge, *sourceId))
+                return {};
+            emit statusMessage(tr("Release the arrow over another element (or over a connection: one more end)."));
+            return {};
+        }
+        // from a connection box to a part, port or item: an end of it ("end part end1 ::> part1;")
+        if (isConnectionBox(*sourceId)) {
+            if (const auto end = toId(target))
+                addConnectionEnd(*sourceId, *end);
             return {};
         }
         const QVariantList kinds = allowedEdgeKinds(source, target);
@@ -3840,6 +4486,341 @@ namespace StructuraSystems::Client {
             return {};
         }
         return {{QStringLiteral("target"), target}, {QStringLiteral("kinds"), kinds}};
+    }
+
+    // ------------------------------------------------------------------ consequences of an edit (asked first)
+
+    std::vector<ElementId> DiagramController::allElements() const {
+        std::vector<ElementId> result;
+        std::vector<ElementId> open(Model.children(RootId).rbegin(), Model.children(RootId).rend());
+        while (!open.empty()) {
+            const ElementId id = open.back();
+            open.pop_back();
+            result.push_back(id);
+            const auto &children = Model.children(id);
+            open.insert(open.end(), children.rbegin(), children.rend());
+        }
+        return result;
+    }
+
+    QString DiagramController::pathOf(ElementId id) const {
+        // "Part1::port2" (the owners up to the top level, without unnamed ones)
+        QStringList segments;
+        for (ElementId current = id; current != RootId && Model.contains(current); current = Model.element(current).owner()) {
+            if (!Model.element(current).name().empty())
+                segments.prepend(QString::fromStdString(Model.element(current).name()));
+        }
+        return segments.join(QStringLiteral("::"));
+    }
+
+    std::vector<DiagramController::TextReference> DiagramController::textReferencesTo(const std::set<ElementId> &targets) const {
+        // what names one of the targets in its text: its type, what it specializes / subsets, redefines, references
+        std::vector<TextReference> result;
+        const auto hits = [&](std::optional<ElementId> resolved) { return resolved && targets.count(*resolved) > 0; };
+        for (const ElementId id: allElements()) {
+            if (targets.count(id) > 0)
+                continue;
+            const auto &element = Model.element(id);
+            const ElementId owner = element.owner();
+            if (!element.typeName().empty()) {
+                std::string type = element.typeName();
+                if (type.front() == '~')
+                    type.erase(0, 1);
+                if (hits(resolveReference(Model, owner, type)))
+                    result.push_back({id, TextReference::Type, element.typeName()});
+            }
+            for (const auto &reference: element.externalSpecializations())
+                if (hits(resolveReference(Model, owner, reference)))
+                    result.push_back({id, TextReference::Specialization, reference});
+            for (const auto &reference: element.redefinitions())
+                if (hits(redefinedFeature(Model, id, reference)))
+                    result.push_back({id, TextReference::Redefinition, reference});
+            if (!element.referencedFeature().empty() && hits(resolveReference(Model, owner, element.referencedFeature())))
+                result.push_back({id, TextReference::Reference, element.referencedFeature()});
+        }
+        return result;
+    }
+
+    QString DiagramController::describe(const TextReference &reference) const {
+        const QString by = pathOf(reference.By);
+        const QString text = QString::fromStdString(reference.Text);
+        switch (reference.What) {
+            case TextReference::Type:
+                return tr("%1 is typed by '%2'").arg(by, text);
+            case TextReference::Specialization:
+                return tr("%1 specializes / subsets '%2'").arg(by, text);
+            case TextReference::Redefinition:
+                return tr("%1 redefines '%2'").arg(by, text);
+            case TextReference::Reference:
+                return tr("%1 references '%2'").arg(by, text);
+        }
+        return by;
+    }
+
+    std::vector<ElementId> DiagramController::specializersOf(ElementId general) const {
+        std::vector<ElementId> result;
+        for (const ElementId id: allElements()) {
+            if (id == general || !Model.contains(id))
+                continue;
+            const auto generals = generalsOf(Model, id);
+            if (std::find(generals.begin(), generals.end(), general) != generals.end())
+                result.push_back(id);
+        }
+        return result;
+    }
+
+    std::optional<ElementId> DiagramController::inheritedNamesake(ElementId owner, const std::string &name, ElementKind kind,
+                                                                   ElementId except) const {
+        if (owner == RootId || name.empty())
+            return std::nullopt;
+        for (const ElementId general: generalsOf(Model, owner)) {
+            for (const ElementId child: Model.children(general)) {
+                const auto &other = Model.element(child);
+                const std::string otherName = other.nameFromRedefinition() && !other.redefinitions().empty()
+                                              ? lastSegment(other.redefinitions().front()) : other.name();
+                if (child != except && otherName == name && other.kind() == kind)
+                    return child;
+            }
+        }
+        return std::nullopt;
+    }
+
+    QVariantMap DiagramController::editImpact(const QString &id, const QVariantMap &values, const QString &context) const {
+        // what the edit changes beyond the element itself, unasked: empty if nothing - then no question
+        QStringList items;
+        bool renames = false;
+        const auto elementId = toId(id);
+        if (!elementId || !Model.contains(*elementId))
+            return {};
+        const auto &element = Model.element(*elementId);
+        const ElementId owner = element.owner();
+        // 1. an inherited feature opened from what inherits it: the change goes to where it is declared
+        if (const auto node = toId(context); node && isInheritedEntry(context, id)) {
+            QStringList heirs;
+            for (const ElementId heir: specializersOf(owner))
+                if (heir != *node)
+                    heirs.append(pathOf(heir));
+            // the banner in the dialog says it for the element opened from; asked only if others inherit it as well
+            if (!heirs.isEmpty())
+                    items.append(tr("%1 is declared in %2: the change is made there and also shows in %3 - not only in %4.")
+                                     .arg(pathOf(*elementId), pathOf(owner), heirs.join(QStringLiteral(", ")), pathOf(*node)));
+        }
+        // 2. renamed: what names it in its text would name nothing any more
+        const bool fromRedefinition = values.value(QStringLiteral("nameFromRedefinition")).toBool();
+        const QString newName = values.value(QStringLiteral("name")).toString().trimmed();
+        if (values.contains(QStringLiteral("name")) && !fromRedefinition && !element.name().empty() &&
+            !newName.isEmpty() && newName.toStdString() != element.name()) {
+            const auto references = textReferencesTo({*elementId});
+            for (const auto &reference: references)
+                items.append(describe(reference));
+            renames = !references.empty();
+            if (renames)
+                items.prepend(tr("'%1' is renamed to '%2'. Named by:").arg(QString::fromStdString(element.name()), newName));
+        }
+        // 3. named like an inherited feature without redefining anything: it becomes its redefinition
+        const QString redefines = values.value(QStringLiteral("redefines")).toString().trimmed();
+        if (values.contains(QStringLiteral("name")) && !fromRedefinition && redefines.isEmpty() && element.redefinitions().empty() &&
+            Diagram::isUsageKind(element.kind()) && newName.toStdString() != element.name()) {
+            if (const auto inherited = inheritedNamesake(owner, newName.toStdString(), element.kind(), *elementId))
+                items.append(tr("'%1' then redefines the inherited %2 (%3 :>> %1): %4 shows it instead of '^%1'.")
+                                     .arg(newName, pathOf(*inherited),
+                                          QString::fromStdString(Diagram::defaultKeyword(element.kind())), pathOf(owner)));
+        }
+        // 4. the port list: ports taken out are deleted, new ones named like inherited ones redefine them
+        if (values.contains(QStringLiteral("ports"))) {
+            std::set<ElementId> kept;
+            for (const QVariant &value: values.value(QStringLiteral("ports")).toList()) {
+                const QVariantMap port = value.toMap();
+                if (const auto portId = toId(port.value(QStringLiteral("id")).toString())) {
+                    kept.insert(*portId);
+                } else if (const auto inherited = inheritedNamesake(*elementId, port.value(QStringLiteral("name")).toString().toStdString(),
+                                                                    ElementKind::PortUsage, RootId)) {
+                    items.append(tr("The new port '%1' redefines the inherited %2.")
+                                         .arg(port.value(QStringLiteral("name")).toString(), pathOf(*inherited)));
+                }
+            }
+            for (const ElementId child: Model.children(*elementId)) {
+                if (Model.element(child).kind() == ElementKind::PortUsage && kept.count(child) == 0) {
+                    const QStringList consequences = deleteConsequences({child});
+                    if (!consequences.isEmpty())
+                        items.append(tr("The port %1 is deleted: %2").arg(pathOf(child), consequences.join(QStringLiteral("; "))));
+                }
+            }
+        }
+        if (items.isEmpty())
+            return {};
+        return QVariantMap{{QStringLiteral("items"), items}, {QStringLiteral("renames"), renames}};
+    }
+
+    QStringList DiagramController::deleteConsequences(const std::vector<ElementId> &ids) const {
+        // what goes or breaks with the elements beyond what they own
+        QStringList items;
+        std::set<ElementId> subtree;
+        for (const ElementId id: ids) {
+            if (!Model.contains(id))
+                continue;
+            std::vector<ElementId> open{id};
+            while (!open.empty()) {
+                const ElementId current = open.back();
+                open.pop_back();
+                subtree.insert(current);
+                for (const ElementId child: Model.children(current))
+                    open.push_back(child);
+            }
+        }
+        // relationships with something outside
+        for (const auto &relationship: Model.relationships()) {
+            const bool source = subtree.count(relationship.Source) > 0;
+            const bool target = subtree.count(relationship.Target) > 0;
+            if (source == target)
+                continue; // none, or within what is deleted anyway
+            const ElementId other = source ? relationship.Target : relationship.Source;
+            if (relationship.Kind == RelationshipKind::Specialization && target)
+                items.append(tr("%1 no longer specializes it (and loses what it inherits)").arg(pathOf(other)));
+            else
+                items.append(tr("its %1 with %2 is removed")
+                                     .arg(QString::fromStdString(Diagram::toString(relationship.Kind)).toLower(), pathOf(other)));
+        }
+        // names in texts that would name nothing
+        for (const auto &reference: textReferencesTo(subtree))
+            items.append(tr("%1 - would name nothing").arg(describe(reference)));
+        // features inherited elsewhere
+        for (const ElementId id: ids) {
+            if (!Model.contains(id) || Model.element(id).owner() == RootId || !Diagram::isUsageKind(Model.element(id).kind()))
+                continue;
+            for (const ElementId heir: specializersOf(Model.element(id).owner()))
+                items.append(tr("%1 inherits it: '^%2' disappears there").arg(pathOf(heir),
+                                                                              QString::fromStdString(Model.element(id).name())));
+        }
+        items.removeDuplicates();
+        return items;
+    }
+
+    QStringList DiagramController::deleteImpact(const QString &id) const {
+        if (const auto elementId = toId(id); elementId && Model.contains(*elementId))
+            return deleteConsequences({*elementId});
+        return {};
+    }
+
+    QStringList DiagramController::selectionDeleteImpact() const {
+        return deleteConsequences(std::vector<ElementId>(SelectedNodes.begin(), SelectedNodes.end()));
+    }
+
+    QStringList DiagramController::edgeImpact(int kind, const QString &source, const QString &target) const {
+        // a specialization drawn later: what is named like a feature now inherited becomes its redefinition
+        QStringList items;
+        const auto sourceId = toId(source);
+        const auto targetId = toId(target);
+        if (kind != DiagramTypes::Specialization || !sourceId || !targetId || !Model.contains(*sourceId) || !Model.contains(*targetId))
+            return items;
+        std::vector<ElementId> generals{*targetId};
+        for (const ElementId general: generalsOf(Model, *targetId))
+            generals.push_back(general);
+        for (const ElementId child: Model.children(*sourceId)) {
+            const auto &element = Model.element(child);
+            if (!Diagram::isUsageKind(element.kind()) || element.name().empty() || !element.redefinitions().empty())
+                continue;
+            for (const ElementId general: generals) {
+                const auto &children = Model.children(general);
+                const auto same = std::find_if(children.begin(), children.end(), [&](ElementId other) {
+                    return Model.element(other).name() == element.name() && Model.element(other).kind() == element.kind();
+                });
+                if (same != children.end()) {
+                    items.append(tr("%1 then redefines the inherited %2 (:>> %3).")
+                                         .arg(pathOf(child), pathOf(*same), QString::fromStdString(element.name())));
+                    break;
+                }
+            }
+        }
+        return items;
+    }
+
+    QStringList DiagramController::edgeDeleteImpact(const QString &key) const {
+        // a specialization taken away: what the specializing element inherits goes, its redefinitions of it break
+        QStringList items;
+        if (const QString definition = edgeDefinition(key); !definition.isEmpty())
+            return deleteImpact(definition); // the line is the definition
+        if (!key.startsWith(QStringLiteral("r:")))
+            return items;
+        bool ok = false;
+        const auto relationshipId = key.mid(2).toULongLong(&ok);
+        if (!ok || !Model.containsRelationship(relationshipId))
+            return items;
+        const auto &relationships = Model.relationships();
+        const auto relationship = std::find_if(relationships.begin(), relationships.end(),
+                                               [&](const auto &r) { return r.Id == relationshipId; });
+        if (relationship == relationships.end() || relationship->Kind != RelationshipKind::Specialization ||
+            !Model.contains(relationship->Source) || !Model.contains(relationship->Target))
+            return items;
+        std::set<ElementId> inherited;
+        std::vector<ElementId> generals{relationship->Target};
+        for (const ElementId general: generalsOf(Model, relationship->Target))
+            generals.push_back(general);
+        QStringList names;
+        for (const ElementId general: generals)
+            for (const ElementId child: Model.children(general))
+                if (Diagram::isUsageKind(Model.element(child).kind())) {
+                    inherited.insert(child);
+                    if (!Model.element(child).name().empty())
+                        names.append(QStringLiteral("^") + QString::fromStdString(Model.element(child).name()));
+                }
+        // still inherited another way (a second specialization of the same general): nothing is lost
+        for (const auto &other: relationships)
+            if (other.Id != relationshipId && other.Kind == RelationshipKind::Specialization && other.Source == relationship->Source &&
+                other.Target == relationship->Target)
+                return items;
+        if (!names.isEmpty())
+            items.append(tr("%1 no longer inherits %2").arg(pathOf(relationship->Source), names.join(QStringLiteral(", "))));
+        for (const ElementId child: Model.children(relationship->Source))
+            for (const auto &reference: Model.element(child).redefinitions())
+                if (const auto redefined = redefinedFeature(Model, child, reference); redefined && inherited.count(*redefined) > 0)
+                    items.append(tr("%1 redefines '%2' - it would then redefine nothing")
+                                         .arg(pathOf(child), QString::fromStdString(reference)));
+        return items;
+    }
+
+    void DiagramController::renameReferences(ElementId target, const std::string &oldName, const std::string &newName) {
+        // the names in the texts that named the element: the last segment, as written ("~Port2", "Part1::port2")
+        const auto renamed = [&](std::string reference) {
+            const bool conjugated = !reference.empty() && reference.front() == '~';
+            if (conjugated)
+                reference.erase(0, 1);
+            const auto at = reference.rfind(oldName);
+            if (at != std::string::npos && at + oldName.size() == reference.size())
+                reference.replace(at, oldName.size(), newName);
+            return conjugated ? "~" + reference : reference;
+        };
+        for (const auto &reference: textReferencesTo({target})) {
+            const auto &element = Model.element(reference.By);
+            switch (reference.What) {
+                case TextReference::Type:
+                    Model.setTypeName(reference.By, renamed(element.typeName()));
+                    break;
+                case TextReference::Specialization: {
+                    auto references = element.externalSpecializations();
+                    for (auto &text: references)
+                        if (text == reference.Text)
+                            text = renamed(text);
+                    Model.setExternalSpecializations(reference.By, references);
+                    break;
+                }
+                case TextReference::Redefinition: {
+                    auto references = element.redefinitions();
+                    for (auto &text: references)
+                        if (text == reference.Text)
+                            text = renamed(text);
+                    const bool fromRedefinition = element.nameFromRedefinition();
+                    const std::string keyword = element.redefinitionKeyword();
+                    if (fromRedefinition)
+                        Model.rename(reference.By, newName); // "port :>> port2" is named port2: renamed with it
+                    Model.setRedefinitions(reference.By, keyword, references, fromRedefinition);
+                    break;
+                }
+                case TextReference::Reference:
+                    Model.setReferencedFeature(reference.By, element.referencesKeyword(), renamed(element.referencedFeature()));
+                    break;
+            }
+        }
     }
 
     QString DiagramController::edgeKindName(int kind) const {
@@ -3904,12 +4885,109 @@ namespace StructuraSystems::Client {
                 return tr("Owned member");
             case DiagramTypes::AliasMembership:
                 return tr("Alias");
+            case DiagramTypes::Event:
+                return tr("Event (occurrence)");
             default:
                 return {};
         }
     }
 
     // --- editing -----------------------------------------------------------------------------------
+
+    QStringList DiagramController::inheritedNames(const QString &id) const {
+        QStringList names;
+        const auto element = toId(id);
+        if (!element || !Model.contains(*element))
+            return names;
+        for (const ElementId feature: inheritedFeatures(Model, *element))
+            names.append(QString::fromStdString(Model.element(feature).name()));
+        return names;
+    }
+
+    void DiagramController::redefineIfInherited(ElementId feature) {
+        // a feature named like one its owner inherits would hide it under the same name - in SysML v2 that is a
+        // redefinition ("port :>> port3;", 8.2.2 OwnedRedefinition): the '^' entry goes, its own one stays
+        if (!Model.contains(feature))
+            return;
+        const auto &element = Model.element(feature);
+        if (!Diagram::isUsageKind(element.kind()) || element.name().empty() || !element.redefinitions().empty() ||
+            element.owner() == RootId)
+            return;
+        // (the inherited one is no '^' entry any more: named again here, it is hidden - look in the generals)
+        for (const ElementId general: generalsOf(Model, element.owner())) {
+            for (const ElementId inherited: Model.children(general)) {
+                const auto &other = Model.element(inherited);
+                const std::string otherName = other.nameFromRedefinition() && !other.redefinitions().empty()
+                                              ? lastSegment(other.redefinitions().front()) : other.name();
+                if (inherited != feature && otherName == element.name() && other.kind() == element.kind()) {
+                    Model.setRedefinitions(feature, ":>>", {element.name()}, true);
+                    emit statusMessage(tr("'%1' redefines the inherited '%1' now (:>>).").arg(QString::fromStdString(element.name())));
+                    return;
+                }
+            }
+        }
+    }
+
+    bool DiagramController::isInheritedEntry(const QString &nodeId, const QString &entryId) const {
+        // "^port2" in Part2: a feature of what it specializes / is typed by, listed in its compartment
+        const auto node = toId(nodeId);
+        const auto entry = toId(entryId);
+        if (!node || !entry || !Model.contains(*node) || !Model.contains(*entry) || Model.isAncestor(*node, *entry))
+            return false;
+        const auto inherited = inheritedFeatures(Model, *node);
+        return std::find(inherited.begin(), inherited.end(), *entry) != inherited.end();
+    }
+
+    QString DiagramController::redefineInherited(const QString &nodeId, const QString &entryId) {
+        // "port :>> port2;" in Part2: its own feature in place of the inherited one (no '^' any more), with its
+        // name, type and multiplicity from the redefined one (8.2.2 FeatureSpecialization, OwnedRedefinition)
+        if (!isInheritedEntry(nodeId, entryId))
+            return tr("Only an inherited feature (^) can be redefined here.");
+        const ElementId node = *toId(nodeId);
+        const auto &feature = Model.element(*toId(entryId));
+        const std::string name = feature.name();
+        if (name.empty())
+            return tr("A feature without name cannot be redefined by name.");
+        std::optional<ElementId> created;
+        const bool ok = runModelChange([&] {
+            created = Model.addElement(feature.kind(), name, node);
+            Model.setRedefinitions(*created, ":>>", {name}, true);
+        });
+        if (!ok)
+            return tr("'%1' cannot be redefined in %2.").arg(QString::fromStdString(name),
+                                                              QString::fromStdString(Model.element(node).name()));
+        emit statusMessage(tr("%1 redefines %2 now (:>> %2).").arg(QString::fromStdString(Model.element(node).name()),
+                                                                   QString::fromStdString(name)));
+        return {};
+    }
+
+    QString DiagramController::redefiningFeature(const QString &nodeId, const QString &entryId) const {
+        const auto node = toId(nodeId);
+        const auto entry = toId(entryId);
+        if (!node || !entry || !Model.contains(*node) || !Model.contains(*entry))
+            return {};
+        const std::string name = Model.element(*entry).name();
+        for (const ElementId child: Model.children(*node)) {
+            for (const auto &redefined: Model.element(child).redefinitions()) {
+                const auto segments = SysMLTextImporter::splitReference(redefined);
+                if (!segments.empty() && segments.back() == name)
+                    return QString::number(child);
+            }
+        }
+        return {};
+    }
+
+    QString DiagramController::declaredIn(const QString &id) const {
+        const auto element = toId(id);
+        if (!element || !Model.contains(*element) || Model.element(*element).owner() == RootId)
+            return {};
+        return QString::fromStdString(Model.element(Model.element(*element).owner()).name());
+    }
+
+    QString DiagramController::elementName(const QString &id) const {
+        const auto element = toId(id);
+        return element && Model.contains(*element) ? QString::fromStdString(Model.element(*element).name()) : QString();
+    }
 
     QString DiagramController::kindLabel(const QString &id) const {
         const auto elementId = toId(id);
@@ -3972,10 +5050,17 @@ namespace StructuraSystems::Client {
         if (hasPorts) {
             for (const ElementId child: Model.children(*elementId)) {
                 const auto &port = Model.element(child);
-                if (port.kind() == ElementKind::PortUsage)
+                if (port.kind() == ElementKind::PortUsage) {
+                    QString portMultiplicity;
+                    if (port.multiplicity()) {
+                        portMultiplicity = QString::fromStdString(port.multiplicity()->toString());
+                        portMultiplicity = portMultiplicity.mid(1, portMultiplicity.size() - 2); // without [ ]
+                    }
                     ports.append(QVariantMap{{QStringLiteral("id"), QString::number(child)},
                                              {QStringLiteral("name"), QString::fromStdString(port.name())},
-                                             {QStringLiteral("typeName"), QString::fromStdString(port.typeName())}});
+                                             {QStringLiteral("typeName"), QString::fromStdString(port.typeName())},
+                                             {QStringLiteral("multiplicity"), portMultiplicity}});
+                }
             }
         }
         // the prefixes of the standard as switches (8.2.2 RefPrefix / BasicUsagePrefix / DefinitionPrefix /
@@ -4029,7 +5114,7 @@ namespace StructuraSystems::Client {
             specializations.append(QString::fromStdString(reference));
         const QStringList qualifiers = QString::fromStdString(element.multiplicityQualifiers()).split(QLatin1Char(' '),
                                                                                                        Qt::SkipEmptyParts);
-        return {
+        QVariantMap details{
             {QStringLiteral("prefixOptions"), prefixOptions},
             {QStringLiteral("prefixFlags"), prefixFlags},
             {QStringLiteral("hasDirection"), usageKind},
@@ -4133,6 +5218,145 @@ namespace StructuraSystems::Client {
                                                 : kind == ElementKind::OccurrenceUsage ? QStringLiteral("CruiseControlInteraction")
                                                 : QStringLiteral("Engine")}
         };
+        if (const auto box = readConnectionBox(*elementId)) {
+            // a connection drawn as box: edited in a form (name, definition, ends), not as text
+            details[QStringLiteral("isConnectionBox")] = true;
+            details[QStringLiteral("connectionName")] = QString::fromStdString(box->Name);
+            details[QStringLiteral("connectionType")] = QString::fromStdString(box->TypeName);
+            QVariantList ends;
+            for (const auto &end: box->Ends) {
+                QString multiplicity = QString::fromStdString(end.Multiplicity);
+                if (multiplicity.startsWith(QLatin1Char('[')) && multiplicity.endsWith(QLatin1Char(']')))
+                    multiplicity = multiplicity.mid(1, multiplicity.size() - 2);
+                ends.append(QVariantMap{{QStringLiteral("role"), QString::fromStdString(end.Role)},
+                                        {QStringLiteral("multiplicity"), multiplicity},
+                                        {QStringLiteral("target"), QString::fromStdString(end.Reference)}});
+            }
+            details[QStringLiteral("connectionEnds")] = ends;
+            details[QStringLiteral("connectionFurther")] = QString::fromStdString(connectionBoxFurther(*elementId));
+            // what can be an end (parts, ports, items, occurrences) and its definition, named as seen from the box
+            const ElementId owner = element.owner();
+            QStringList candidates;
+            QStringList definitions;
+            for (const ElementId candidate: allElements()) {
+                const auto &other = Model.element(candidate);
+                if (Diagram::isConnectionDefinitionKind(other.kind()) && !other.name().empty())
+                    definitions.append(QString::fromStdString(Diagram::SysMLCodeGenerator::reference(Model, owner, candidate)));
+                const bool connectable = other.kind() == ElementKind::PartUsage || other.kind() == ElementKind::PortUsage ||
+                                         other.kind() == ElementKind::ItemUsage || other.kind() == ElementKind::OccurrenceUsage;
+                const bool endOfDefinition = other.owner() != RootId &&
+                                             (Diagram::isConnectionDefinitionKind(Model.element(other.owner()).kind()) ||
+                                              Model.element(other.owner()).kind() == ElementKind::InterfaceDefinition);
+                if (connectable && !endOfDefinition && !other.name().empty())
+                    candidates.append(QString::fromStdString(Diagram::SysMLCodeGenerator::reference(Model, owner, candidate)));
+            }
+            candidates.removeDuplicates();
+            definitions.removeDuplicates();
+            details[QStringLiteral("connectionCandidates")] = candidates;
+            details[QStringLiteral("connectionDefinitions")] = definitions;
+        }
+        return details;
+    }
+
+    QStringList DiagramController::connectionEndRoles(const QString &id, const QString &typeName) const {
+        const auto element = toId(id);
+        if (!element || !Model.contains(*element))
+            return {};
+        QStringList roles;
+        for (const auto &name: definitionEndNames(Model.element(*element).owner(), typeName.trimmed().toStdString()))
+            roles.append(QString::fromStdString(name));
+        return roles;
+    }
+
+    std::string DiagramController::connectionBoxFurther(ElementId id) const {
+        // the statements in the body that are no ends ("attribute :>> bandwidth = 100.0;"), as written
+        const std::string &text = Model.element(id).text();
+        const auto open = text.find('{');
+        const auto close = text.rfind('}');
+        if (open == std::string::npos || close == std::string::npos || close < open)
+            return {};
+        std::string further;
+        std::size_t depth = 0;
+        std::string statement;
+        for (std::size_t i = open + 1; i < close; ++i) {
+            const char c = text[i];
+            statement += c;
+            if (c == '{')
+                ++depth;
+            if (c == '}' && depth > 0)
+                --depth;
+            if ((c == ';' && depth == 0) || (c == '}' && depth == 0)) {
+                QString simplified = QString::fromStdString(statement).trimmed();
+                statement.clear();
+                if (simplified.isEmpty() || simplified.startsWith(QLatin1String("end ")) || simplified.startsWith(QLatin1String("end\t")))
+                    continue;
+                further += (further.empty() ? "" : "\n") + simplified.toStdString();
+            }
+        }
+        return further;
+    }
+
+    QString DiagramController::updateConnectionBox(ElementId id, const QVariantMap &values) {
+        // "connection name : Type {\n    end [m] part role ::> target;\n    further\n}"
+        const QString name = values.value(QStringLiteral("name")).toString().trimmed();
+        const QString type = values.value(QStringLiteral("typeName")).toString().trimmed();
+        if (name.contains(QLatin1Char(' ')) || type.contains(QLatin1Char(' ')))
+            return tr("Name and definition are single names (Pkg::Def).");
+        const ElementId owner = Model.element(id).owner();
+        std::string text = "connection";
+        if (!name.isEmpty())
+            text += " " + name.toStdString();
+        if (!type.isEmpty())
+            text += " : " + type.toStdString();
+        text += " {\n";
+        int index = 0;
+        for (const QVariant &value: values.value(QStringLiteral("ends")).toList()) {
+            const QVariantMap end = value.toMap();
+            ++index;
+            const QString target = end.value(QStringLiteral("target")).toString().trimmed();
+            if (target.isEmpty())
+                return tr("End %1: choose what it connects.").arg(index);
+            const auto resolved = resolveReference(Model, owner, target.toStdString());
+            if (!resolved)
+                return tr("End %1: '%2' is not found.").arg(index).arg(target);
+            const ElementKind kind = Model.element(*resolved).kind();
+            if (kind != ElementKind::PartUsage && kind != ElementKind::PortUsage && kind != ElementKind::ItemUsage &&
+                kind != ElementKind::OccurrenceUsage)
+                return tr("End %1: '%2' is no part, port, item or occurrence.").arg(index).arg(target);
+            QString role = end.value(QStringLiteral("role")).toString().trimmed();
+            if (role.isEmpty())
+                role = QStringLiteral("end%1").arg(index);
+            QString multiplicity = end.value(QStringLiteral("multiplicity")).toString().trimmed();
+            if (!multiplicity.isEmpty() && !multiplicity.startsWith(QLatin1Char('[')))
+                multiplicity = QLatin1Char('[') + multiplicity + QLatin1Char(']');
+            const char *keyword = kind == ElementKind::PortUsage ? "port" : kind == ElementKind::ItemUsage ? "item"
+                                  : kind == ElementKind::OccurrenceUsage ? "occurrence" : "part";
+            text += "    end " + (multiplicity.isEmpty() ? std::string() : multiplicity.toStdString() + " ") + keyword + " " +
+                    role.toStdString() + " ::> " + target.toStdString() + ";\n";
+        }
+        for (const QString &line: values.value(QStringLiteral("further")).toString().split(QLatin1Char('\n'))) {
+            const QString trimmed = line.trimmed();
+            if (!trimmed.isEmpty())
+                text += "    " + trimmed.toStdString() + "\n";
+        }
+        text += "}";
+        QString error;
+        try {
+            Model.setText(id, text, "connection", name.toStdString());
+        } catch (const std::exception &exception) {
+            error = QString::fromStdString(exception.what());
+        }
+        syncNow();
+        if (!error.isEmpty())
+            return error;
+        // asked to be drawn as line
+        if (values.value(QStringLiteral("asLine")).toBool()) {
+            const QString problem = connectionLineProblem(QString::number(id));
+            if (!problem.isEmpty())
+                return tr("Saved, but it stays a box: %1").arg(problem);
+            showConnectionAsLine(QString::number(id));
+        }
+        return {};
     }
 
     QString DiagramController::updateElement(const QString &id, const QVariantMap &values) {
@@ -4141,6 +5365,8 @@ namespace StructuraSystems::Client {
             return tr("The element does not exist anymore.");
         const ElementKind kind = Model.element(*elementId).kind();
 
+        if (kind == ElementKind::Textual && values.value(QStringLiteral("connectionBox")).toBool() && isConnectionBox(*elementId))
+            return updateConnectionBox(*elementId, values);
         if (kind == ElementKind::Textual) {
             QString text = values.value(QStringLiteral("text")).toString();
             while (text.endsWith(QLatin1Char('\n')) || text.endsWith(QLatin1Char(' ')))
@@ -4160,7 +5386,22 @@ namespace StructuraSystems::Client {
             return error;
         }
 
-        const std::string name = values.value(QStringLiteral("name")).toString().trimmed().toStdString();
+        // "'OccurrenceDef1-1'" typed with quotes is the unrestricted name OccurrenceDef1-1 (8.2.2.1.1): the quotes
+        // are notation, the name is stored without them and quoted again where it is shown or written
+        const std::string name = [&values] {
+            QString text = values.value(QStringLiteral("name")).toString().trimmed();
+            if (text.size() > 1 && text.startsWith(QLatin1Char('\'')) && text.endsWith(QLatin1Char('\''))) {
+                const QString inner = text.mid(1, text.size() - 2);
+                QString plain;
+                for (int at = 0; at < inner.size(); ++at) {
+                    if (inner.at(at) == QLatin1Char('\\') && at + 1 < inner.size())
+                        ++at;
+                    plain += inner.at(at);
+                }
+                text = plain;
+            }
+            return text.toStdString();
+        }();
         const auto &current = Model.element(*elementId);
         const QString constraintRole = values.value(QStringLiteral("constraintRole"),
                                                     QString::fromStdString(current.declaredKeyword().value_or("constraint")))
@@ -4217,6 +5458,8 @@ namespace StructuraSystems::Client {
             std::string Name;
             std::string TypeName;
             bool CreateType = false;
+            std::optional<Multiplicity> PortMultiplicity; ///< "port port6 : PortDef6 [*];"
+            bool HasMultiplicity = false;                  ///< the dialog sent one (an older one does not)
         };
         std::vector<PortEntry> portEntries;
         const bool editPorts = values.contains(QStringLiteral("ports")) && acceptsFeature(*elementId, DiagramTypes::ToolPort);
@@ -4236,6 +5479,20 @@ namespace StructuraSystems::Client {
                     return tr("Every port needs a name.");
                 if (!portNames.insert(portEntry.Name).second)
                     return tr("There are two ports named '%1'.").arg(QString::fromStdString(portEntry.Name));
+                // "PortDef6 [*]" typed into the type: the multiplicity after the type
+                QString typeText = QString::fromStdString(portEntry.TypeName);
+                QString multiplicityText = port.value(QStringLiteral("multiplicity")).toString();
+                if (const int bracket = typeText.indexOf(QLatin1Char('[')); bracket >= 0 && typeText.endsWith(QLatin1Char(']'))) {
+                    multiplicityText = typeText.mid(bracket);
+                    typeText = typeText.left(bracket).trimmed();
+                    portEntry.TypeName = typeText.toStdString();
+                }
+                portEntry.HasMultiplicity = port.contains(QStringLiteral("multiplicity")) || !multiplicityText.isEmpty();
+                const auto [portMultiplicityValid, portMultiplicity] = parseMultiplicity(multiplicityText);
+                if (!portMultiplicityValid)
+                    return tr("'%1' is not a multiplicity of port '%2', e.g. 1, 0..1, 1..*, *.")
+                            .arg(multiplicityText.trimmed(), QString::fromStdString(portEntry.Name));
+                portEntry.PortMultiplicity = portMultiplicity;
                 if (!portEntry.TypeName.empty() && !isReferenceText(portEntry.TypeName, true))
                     return tr("'%1' is not a type name, e.g. FuelPort or ~FuelPort.")
                             .arg(QString::fromStdString(portEntry.TypeName));
@@ -4284,6 +5541,36 @@ namespace StructuraSystems::Client {
         }
         if (nameFromRedefinition && redefinitions.empty())
             return tr("Name it after a redefined feature: enter the feature it redefines.");
+        // only what is inherited can be redefined (8.2.2.7.3 Redefinition): not a feature declared next to it, and
+        // nothing where the owner specializes nothing ("port2 :>> Port2" in a part def without ':>' - a type?)
+        if (!redefinitions.empty() && redefinitions != Model.element(*elementId).redefinitions() &&
+            Model.element(*elementId).owner() != RootId) {
+            const ElementId owner = Model.element(*elementId).owner();
+            const auto &ownerElement = Model.element(owner);
+            const bool hasGenerals = !ownerElement.typeName().empty() || !ownerElement.externalSpecializations().empty() ||
+                                     std::any_of(Model.relationships().begin(), Model.relationships().end(),
+                                                 [&](const Diagram::Relationship &relationship) {
+                                                     return relationship.Kind == RelationshipKind::Specialization &&
+                                                            relationship.Source == owner;
+                                                 });
+            for (const auto &reference: redefinitions) {
+                if (SysMLTextImporter::splitReference(reference).size() != 1 ||
+                    redefinedFeature(Model, *elementId, reference))
+                    continue;
+                const auto sibling = std::find_if(Model.children(owner).begin(), Model.children(owner).end(),
+                                                  [&](ElementId child) {
+                                                      return child != *elementId && Model.element(child).name() == reference;
+                                                  });
+                if (sibling != Model.children(owner).end())
+                    return tr("'%1' is declared next to it in %2, not inherited: only an inherited feature can be "
+                              "redefined.")
+                            .arg(QString::fromStdString(reference), QString::fromStdString(ownerElement.name()));
+                if (!hasGenerals)
+                    return tr("%1 specializes nothing, so there is no '%2' to redefine. Is '%2' meant as its type? "
+                              "Enter it under Type.")
+                            .arg(QString::fromStdString(ownerElement.name()), QString::fromStdString(reference));
+            }
+        }
         // what it specializes / subsets: "part1", "Vehicle::mass, b"
         std::vector<std::string> specializations;
         for (const QString &reference: values.value(QStringLiteral("specializes")).toString().split(QLatin1Char(','),
@@ -4308,6 +5595,29 @@ namespace StructuraSystems::Client {
         if (nameFromRedefinition && segments.empty())
             return tr("'%1' is not a feature name.").arg(QString::fromStdString(redefinitions.front()));
         const std::string ownName = nameFromRedefinition ? segments.back() : name;
+        // named like a feature the owner inherits, but redefining something else ("port3R12 :>> port5" in Part2 that
+        // inherits port3R12): two features of that name - it has to redefine that one too, or get a name of its own
+        if (!redefinitions.empty() && !ownName.empty() && Model.element(*elementId).owner() != RootId) {
+            const ElementId owner = Model.element(*elementId).owner();
+            const bool redefinesIt = std::any_of(redefinitions.begin(), redefinitions.end(), [&](const std::string &reference) {
+                return lastSegment(reference) == ownName;
+            });
+            if (!redefinesIt) {
+                for (const ElementId general: generalsOf(Model, owner)) {
+                    const auto &children = Model.children(general);
+                    const bool inherited = std::any_of(children.begin(), children.end(), [&](ElementId child) {
+                        return child != *elementId && Model.element(child).name() == ownName &&
+                               Diagram::isUsageKind(Model.element(child).kind());
+                    });
+                    if (inherited)
+                        return tr("%1 inherits a '%2' from %3: this one would hide it. Give it a name of its own, "
+                                  "or let it redefine '%2' as well (%2, %4).")
+                                .arg(QString::fromStdString(Model.element(owner).name()), QString::fromStdString(ownName),
+                                     QString::fromStdString(Model.element(general).name()),
+                                     QString::fromStdString(redefinitions.front()));
+                }
+            }
+        }
         const std::string redefinitionKeyword =
                 values.value(QStringLiteral("redefinitionKeyword"), QStringLiteral(":>>")).toString().toStdString();
         // send / accept / ... with what follows the keyword
@@ -4348,6 +5658,9 @@ namespace StructuraSystems::Client {
                         Model.rename(port, entry.Name);
                     if (Model.element(port).typeName() != entry.TypeName)
                         Model.setTypeName(port, entry.TypeName);
+                    if (entry.HasMultiplicity && Model.element(port).multiplicity() != entry.PortMultiplicity)
+                        Model.setMultiplicity(port, entry.PortMultiplicity);
+                    redefineIfInherited(port); // named like an inherited port: it takes its place
                 }
             }
             if (values.contains(QStringLiteral("redefines")) && Diagram::isUsageKind(kind) &&
@@ -4369,8 +5682,12 @@ namespace StructuraSystems::Client {
                 Model.setDeclaredKeyword(*elementId, values.value(QStringLiteral("enumKeyword"), true).toBool()
                                                      ? std::nullopt : std::optional<std::string>(std::string()));
             }
-            if (ownName != Model.element(*elementId).name() && !Diagram::isAnonymousKind(kind))
+            if (ownName != Model.element(*elementId).name() && !Diagram::isAnonymousKind(kind)) {
+                // asked in the dialog: what names it in its text is renamed along (found by the old name, so first)
+                if (values.value(QStringLiteral("renameReferences")).toBool() && !Model.element(*elementId).name().empty())
+                    renameReferences(*elementId, Model.element(*elementId).name(), ownName);
                 Model.rename(*elementId, ownName);
+            }
             if (Diagram::isTargetKind(kind) && values.contains(QStringLiteral("target")))
                 Model.setTarget(*elementId, values.value(QStringLiteral("target")).toString().simplified().toStdString());
             if (kind == ElementKind::MetadataUsage && values.contains(QStringLiteral("about"))) {
@@ -4385,6 +5702,9 @@ namespace StructuraSystems::Client {
                 Model.setTypeName(*elementId, typeName);
             if (nameFromRedefinition)
                 Model.setRedefinitions(*elementId, redefinitionKeyword, redefinitions, true);
+            // named like a feature its owner inherits ("port3" in Part2 :> Part1): it redefines that one
+            if (redefinitions.empty() && !nameFromRedefinition)
+                redefineIfInherited(*elementId);
             if (kind == ElementKind::ActionUsage && values.contains(QStringLiteral("actionForm"))) {
                 Model.setActionForm(*elementId, form, clause);
                 Model.setUntilCondition(*elementId, form == Diagram::ActionForm::Loop || form == Diagram::ActionForm::While
@@ -4574,7 +5894,7 @@ namespace StructuraSystems::Client {
         const bool multiplicities = (connection || relationship.Kind == RelationshipKind::Interface) && !relationship.Nary &&
                                     relationship.ExtraTargets.empty() && relationship.SourceFeature.empty() &&
                                     relationship.TargetFeature.empty();
-        return {{QStringLiteral("kindLabel"), edgeKindName(int(toEdgeKind(relationship.Kind)))},
+        QVariantMap details{{QStringLiteral("kindLabel"), edgeKindName(int(toEdgeKind(relationship.Kind)))},
                 {QStringLiteral("hasEnds"), connection || relationship.Kind == RelationshipKind::Dependency},
                 {QStringLiteral("hasClients"), relationship.Kind == RelationshipKind::Dependency},
                 {QStringLiteral("moreTargets"), names(relationship.ExtraTargets)},
@@ -4603,6 +5923,34 @@ namespace StructuraSystems::Client {
                                                     : relationship.Kind == RelationshipKind::Allocation
                                                     ? QStringLiteral("LogicalToPhysical")
                                                     : QStringLiteral("Hose")}};
+        if (connection) {
+            // the ends listed one by one in the dialog: the first two (drawn), the further ones to choose from what
+            // can be connected, named as seen from where the further ends are looked up
+            const ElementId scope = Model.element(relationship.Source).owner();
+            QStringList first{QString::fromStdString(Diagram::SysMLCodeGenerator::reference(Model, scope, relationship.Source)),
+                              QString::fromStdString(Diagram::SysMLCodeGenerator::reference(Model, scope, relationship.Target))};
+            QStringList extra;
+            for (const ElementId end: relationship.ExtraTargets)
+                extra.append(QString::fromStdString(Diagram::SysMLCodeGenerator::reference(Model, scope, end)));
+            QStringList candidates;
+            const auto ends = endsOf(relationship);
+            for (const ElementId candidate: allElements()) {
+                const auto &other = Model.element(candidate);
+                const bool connectable = other.kind() == ElementKind::PartUsage || other.kind() == ElementKind::PortUsage ||
+                                         other.kind() == ElementKind::ItemUsage || other.kind() == ElementKind::OccurrenceUsage;
+                const bool endOfDefinition = other.owner() != RootId &&
+                                             (Diagram::isConnectionDefinitionKind(Model.element(other.owner()).kind()) ||
+                                              Model.element(other.owner()).kind() == ElementKind::InterfaceDefinition);
+                if (connectable && !endOfDefinition && !other.name().empty() &&
+                    std::find(ends.begin(), ends.end(), candidate) == ends.end())
+                    candidates.append(QString::fromStdString(Diagram::SysMLCodeGenerator::reference(Model, scope, candidate)));
+            }
+            candidates.removeDuplicates();
+            details[QStringLiteral("firstEnds")] = first;
+            details[QStringLiteral("extraEnds")] = extra;
+            details[QStringLiteral("endCandidates")] = candidates;
+        }
+        return details;
     }
 
     QString DiagramController::updateEdge(const QString &key, const QVariantMap &values) {
@@ -4850,9 +6198,14 @@ namespace StructuraSystems::Client {
                 }
             }
         }
-        if (Interconnection) {
+        // the ports a part inherits from its definition on its border ("part2 : Part2" with p2, p3, table 9), so
+        // that "bind p1 = part2.p2;" ends at the port; in the structure view unless its ports are a compartment
+        {
             for (const ElementId id: nodeIds) {
-                if (Model.element(id).kind() != ElementKind::PartUsage)
+                if (Model.element(id).kind() != ElementKind::PartUsage &&
+                    (Interconnection || Model.element(id).kind() != ElementKind::PartDefinition))
+                    continue;
+                if (!Interconnection && !inheritedPortsOnBorder(id))
                     continue;
                 for (const ElementId feature: inheritedFeatures(Model, id)) {
                     if (Model.element(feature).kind() != ElementKind::PortUsage || Model.element(feature).name().empty())
@@ -4882,6 +6235,13 @@ namespace StructuraSystems::Client {
             node.Id = id;
             node.Depth = int(Model.ownershipPath(id).size()) - 1;
             fillNode(node, element);
+            // "references action3" drawn as reference subsetting line: not in the name as well (table 9)
+            if (!element.referencedFeature().empty()) {
+                const auto referenced = resolveReference(Model, element.owner(), element.referencedFeature());
+                if (referenced && *referenced != id && wanted.count(*referenced) > 0)
+                    node.Title.remove(QLatin1Char(' ') + QString::fromStdString(element.referencesKeyword()) + QLatin1Char(' ') +
+                                      QString::fromStdString(element.referencedFeature()));
+            }
             if (!node.Keyword.isEmpty() && node.Kind != DiagramTypes::PortNode)
                 node.Keyword = withStereotypes(element, node.Keyword); // «variation part def»
             if (!Interconnection && notationApplies(id, QStringLiteral("qualified")) &&
@@ -4958,8 +6318,14 @@ namespace StructuraSystems::Client {
                 node.Compartments.clear();
             }
             if (nestedFeatures(id) &&
-                (!nodeChildren(id).empty() || notationOf(id, QStringLiteral("inherited")) == QLatin1String("nodes")))
+                (!nodeChildren(id).empty() || notationOf(id, QStringLiteral("inherited")) == QLatin1String("nodes"))) {
                 node.Container = true; // table 9 "Part with graphical compartment": its parts inside, below its compartments
+                // the performed actions with their successions: the graphical compartment 'action flow' (swim lane)
+                if (notationApplies(id, QStringLiteral("performs")) &&
+                    notationOf(id, QStringLiteral("performs")) == QLatin1String("nested"))
+                    node.Compartments.append(QVariantMap{{QStringLiteral("title"), QStringLiteral("action flow")},
+                                                         {QStringLiteral("entries"), QVariantList()}});
+            }
             if (Interconnection && element.kind() == ElementKind::PartUsage) {
                 // the ports it inherits are drawn on its border (derived port nodes), not listed
                 for (int c = 0; c < node.Compartments.size(); ++c) {
@@ -5021,6 +6387,11 @@ namespace StructuraSystems::Client {
             node.Id = id;
             node.Depth = int(Model.ownershipPath(derived.Anchor).size());
             fillNode(node, Model.element(derived.Port));
+            // a port a definition inherits from what it specializes: "^port1" (as in the compartment); the ports a
+            // part has from its definition are drawn as they are (table 9: "p2 : P2Def" on "part2 : Part2")
+            if (Model.element(derived.Port).kind() == ElementKind::PortUsage &&
+                Model.element(derived.Anchor).kind() == ElementKind::PartDefinition)
+                node.Title = QLatin1Char('^') + node.Title;
             if (Model.element(derived.Port).kind() != ElementKind::PortUsage) {
                 // an inherited part: "^part1 : PartDef1", marked as drawn only (no textual notation)
                 node.Kind = DiagramTypes::PartNode;
@@ -5072,13 +6443,15 @@ namespace StructuraSystems::Client {
             const bool composed = variantNode ||
                                   (composes(ownerKind) && (kind == ElementKind::PartUsage || kind == ElementKind::OccurrenceUsage)) ||
                                   ((isPartLike(ownerKind) || isRequirementOwner(ownerKind)) && kind == ElementKind::RequirementUsage) ||
-                                  isActionTreeNode(Model, id);
-            if (!composed || nestedFeatures(owner) || detachedFromOwner(id)) // inside its owner / alone: no line
+                                  isActionTreeNode(Model, id) || performActionNode(id);
+            // inside its owner / alone: no line; a performed action dragged out of the action flow: its ◇ line
+            if (!composed || ((nestedFeatures(owner) || detachedFromOwner(id)) && !performOutside(id)))
                 continue;
             DiagramEdge edge;
-            // "ref part": a reference, no composition - a plain line
+            // "ref part": a reference, no composition - a plain line; a performed action is referential as well (◇)
             const auto &prefixes = Model.element(id).prefixes();
-            const bool reference = std::find(prefixes.begin(), prefixes.end(), "ref") != prefixes.end();
+            const bool reference = std::find(prefixes.begin(), prefixes.end(), "ref") != prefixes.end() ||
+                                   kind == ElementKind::ActionPerformance;
             const bool variant = variantNode || std::find(prefixes.begin(), prefixes.end(), "variant") != prefixes.end();
             edge.Kind = Diagram::isTemporalKeyword(Model.element(id).declaredKeyword()) ? DiagramTypes::Temporal
                         : variant ? DiagramTypes::VariantMembership // a circle with a cross at the variation
@@ -5171,8 +6544,12 @@ namespace StructuraSystems::Client {
             toPort(target, relationship.Target, relationship.TargetFeature);
             if (!source || !target || *source == *target)
                 continue;
-            // successions and transitions belong to the behavior view
-            if (relationship.Kind == RelationshipKind::Succession || relationship.Kind == RelationshipKind::Transition)
+            // successions and transitions belong to the behavior view; between the performed actions of a part drawn
+            // inside it they are its action flow (swim lane, table 9)
+            const bool actionFlow = relationship.Kind == RelationshipKind::Succession &&
+                                    performActionNode(relationship.Source) && performActionNode(relationship.Target);
+            if ((relationship.Kind == RelationshipKind::Succession || relationship.Kind == RelationshipKind::Transition) &&
+                !actionFlow)
                 continue;
             // ":> PartDef0" written in the name of the specializing element: no line (table 4)
             if (relationship.Kind == RelationshipKind::Specialization &&
@@ -5198,6 +6575,12 @@ namespace StructuraSystems::Client {
             edge.Label = edgeLabel(relationship);
             if (!detail.isEmpty())
                 edge.Label = (edge.Label + QLatin1Char(' ') + detail).trimmed();
+            // "connection2 : ConnectionDef2 connect part1 to part2" with a def drawn with direction: the arrow as well
+            if ((relationship.Kind == RelationshipKind::Connection || relationship.Kind == RelationshipKind::Interface) &&
+                !relationship.TypeName.empty() && Model.contains(relationship.Source)) {
+                const auto definition = resolveReference(Model, Model.element(relationship.Source).owner(), relationship.TypeName);
+                edge.Directed = definition && directedConnection(*definition);
+            }
             // "connect [0..1] a to [1] b": the multiplicities at the ends
             edge.SourceLabel = QString::fromStdString(relationship.SourceMultiplicity);
             edge.TargetLabel = QString::fromStdString(relationship.TargetMultiplicity);
@@ -5272,66 +6655,49 @@ namespace StructuraSystems::Client {
                 addAnnotation(element.owner(), -1, QString(), std::nullopt);
         }
         // connection def / interface def between the definitions of its ends (graphical BNF: connection-def-graphical,
-        // table 11): a line with the role names and multiplicities at the ends, a dot for more than two ends
-        if (!Interconnection) {
-            for (const ElementId id: nodeIds) {
-                const auto &definition = Model.element(id);
-                if (!Diagram::isConnectionDefinitionKind(definition.kind()) && definition.kind() != ElementKind::InterfaceDefinition)
-                    continue;
-                std::vector<std::pair<ElementId, QString>> ends; // type shown, "role [multiplicity]"
-                bool complete = true;
-                for (const ElementId child: Model.children(id)) {
-                    const auto &end = Model.element(child);
-                    const auto &prefixes = end.prefixes();
-                    if (std::find(prefixes.begin(), prefixes.end(), "end") == prefixes.end())
-                        continue;
-                    std::string type = end.typeName();
-                    if (!type.empty() && type.front() == '~')
-                        type.erase(0, 1);
-                    const auto typed = type.empty() ? std::nullopt : resolveReference(Model, id, type);
-                    if (!typed || !wanted.count(*typed) || *typed == id) {
-                        complete = false;
-                        break;
-                    }
-                    QString role = QString::fromStdString(end.name());
-                    if (end.multiplicity().has_value())
-                        role += QLatin1Char(' ') + QString::fromStdString(end.multiplicity()->toString());
-                    ends.emplace_back(*typed, role);
-                }
-                if (!complete || ends.size() < 2)
-                    continue;
-                const QString label = keywordOf(definition) + QLatin1Char(' ') + QString::fromStdString(definition.name());
-                if (ends.size() == 2) {
-                    DiagramEdge edge;
-                    edge.Kind = DiagramTypes::Association;
-                    edge.Source = ends[0].first;
-                    edge.Target = ends[1].first;
-                    edge.Key = QStringLiteral("cd:") + QString::number(id);
-                    edge.Selected = SelectedEdges.count(edge.Key) > 0;
-                    edge.Label = label;
-                    edge.SourceLabel = ends[0].second;
-                    edge.TargetLabel = ends[1].second;
-                    if (edge.Source != edge.Target)
-                        edges.push_back(edge);
-                    continue;
-                }
-                std::set<ElementId> seen;
-                for (std::size_t k = 0; k < ends.size(); ++k) {
-                    if (!seen.insert(ends[k].first).second)
-                        continue; // one line per definition shown
-                    DiagramEdge edge;
-                    edge.Kind = DiagramTypes::Association;
-                    edge.Source = ends[k].first;
-                    edge.Target = ends[k].first;
-                    edge.Junction = 1;
-                    edge.Group = QStringLiteral("cd:") + QString::number(id);
-                    edge.Key = QStringLiteral("cd:") + QString::number(id) + QLatin1Char(':') + QString::number(k);
-                    edge.Selected = SelectedEdges.count(edge.Key) > 0;
-                    edge.SourceLabel = ends[k].second;
-                    if (k == 0)
-                        edge.Label = label;
+        // table 11): a line with the role names above and multiplicities below the ends, a dot for more than two ends;
+        // labelled with the name only (cdef-label = Identification)
+        for (const ElementId id: allElements()) {
+            if (!notationApplies(id, QStringLiteral("connectionDef")) ||
+                notationOf(id, QStringLiteral("connectionDef")) != QLatin1String("line"))
+                continue;
+            const auto ends = *connectionDefEnds(id);
+            const auto &definition = Model.element(id);
+            const QString label = QString::fromStdString(definition.name());
+            const auto role = [](const ConnectionDefEnd &end) {
+                return end.Multiplicity.isEmpty() ? end.Name : end.Name + QLatin1Char('\n') + end.Multiplicity;
+            };
+            if (ends.size() == 2) {
+                DiagramEdge edge;
+                edge.Kind = DiagramTypes::Association;
+                edge.Source = ends[0].Type;
+                edge.Target = ends[1].Type;
+                edge.Key = QStringLiteral("cd:") + QString::number(id);
+                edge.Selected = SelectedEdges.count(edge.Key) > 0;
+                edge.Label = label;
+                edge.SourceLabel = role(ends[0]);
+                edge.TargetLabel = role(ends[1]);
+                edge.Directed = directedConnection(id);
+                if (edge.Source != edge.Target)
                     edges.push_back(edge);
-                }
+                continue;
+            }
+            std::set<ElementId> seen;
+            for (std::size_t k = 0; k < ends.size(); ++k) {
+                if (!seen.insert(ends[k].Type).second)
+                    continue; // one line per definition shown
+                DiagramEdge edge;
+                edge.Kind = DiagramTypes::Association;
+                edge.Source = ends[k].Type;
+                edge.Target = ends[k].Type;
+                edge.Junction = 1;
+                edge.Group = QStringLiteral("cd:") + QString::number(id);
+                edge.Key = QStringLiteral("cd:") + QString::number(id) + QLatin1Char(':') + QString::number(k);
+                edge.Selected = SelectedEdges.count(edge.Key) > 0;
+                edge.SourceLabel = role(ends[k]);
+                if (k == 0)
+                    edge.Label = label;
+                edges.push_back(edge);
             }
         }
         // «expose» from a view to what it exposes, if shown (table 24: dashed, open head; «expose»*, «expose»**)
@@ -5462,22 +6828,10 @@ namespace StructuraSystems::Client {
                     perform.performStyle() != Diagram::PerformStyle::ReferenceAction ||
                     !perform.declaredKeyword().value_or("").empty()) // "entry action1;" of a state: a state action
                     continue;
-                // looked up from the owner: the perform itself carries the name of the action (as do the
-                // performs of the owners: "perform providePower.generateTorque" in a part of vehicle_b)
-                std::optional<ElementId> action;
-                for (ElementId context = element.owner();;) {
-                    action = resolveReference(Model, context, perform.name());
-                    const auto segments = SysMLTextImporter::splitReference(perform.name());
-                    const auto first = segments.empty() ? std::nullopt : resolveReference(Model, context, segments.front());
-                    if (!first || Model.element(*first).kind() != ElementKind::ActionPerformance || context == RootId ||
-                        Model.element(*first).owner() == RootId)
-                        break;
-                    const ElementId outer = Model.element(Model.element(*first).owner()).owner();
-                    action.reset();
-                    if (outer == context || (outer != RootId && !Model.isAncestor(outer, context)))
-                        break; // found itself (or a perform further in): not an action that is shown
-                    context = outer;
-                }
+                // listed in the compartment 'perform actions' instead
+                if (!performDrawnAsArrow(child))
+                    continue;
+                const auto action = performedAction(child);
                 if (!action || !wanted.count(*action) || *action == id)
                     continue;
                 DiagramEdge edge;
@@ -5511,6 +6865,14 @@ namespace StructuraSystems::Client {
             LastElementCount = int(Model.elementCount());
             emit elementCountChanged();
         }
+        // what a part drawn around its content owns lies inside it (e.g. after "then" made its performed actions an
+        // action flow, or after loading a layout from before)
+        if (!Interconnection && !AutoLayout && !RepairingContainment) {
+            RepairingContainment = true;
+            repairContainment();
+            RepairingContainment = false;
+        }
+        settlePorts();
         ++ModelRevision;
         emit modelRevisionChanged();
     }
@@ -5628,6 +6990,54 @@ namespace StructuraSystems::Client {
                     node.Title = text;
                 }
                 const QString fullText = QString::fromStdString(element.text());
+                if ((element.keyword() == "connection" || element.keyword() == "interface") && fullText.contains(QLatin1Char('{'))) {
+                    // "connection connection1 : ConnectionDef1 { end part end1 ::> part1; ... }": «connection» with the
+                    // declaration as name and the compartment 'ends' ("end1 ::> part1", table 11), other features in
+                    // theirs ("attributes": ":>> bandwidth = 100.0")
+                    QString header = fullText.left(fullText.indexOf(QLatin1Char('{'))).simplified();
+                    if (header.startsWith(QString::fromStdString(element.keyword())))
+                        header = header.mid(int(element.keyword().size())).trimmed();
+                    if (!header.isEmpty())
+                        node.Title = header;
+                    const QString body = fullText.mid(fullText.indexOf(QLatin1Char('{')) + 1);
+                    std::vector<std::pair<QString, QVariantList>> compartments{{QStringLiteral("ends"), {}}};
+                    const auto compartmentFor = [&](const QString &title) -> QVariantList & {
+                        for (auto &[name, entries]: compartments)
+                            if (name == title)
+                                return entries;
+                        compartments.emplace_back(title, QVariantList());
+                        return compartments.back().second;
+                    };
+                    static const QStringList kinds{QStringLiteral("part"), QStringLiteral("port"), QStringLiteral("item"),
+                                                   QStringLiteral("attribute"), QStringLiteral("occurrence"),
+                                                   QStringLiteral("ref"), QStringLiteral("action")};
+                    for (QString statement: body.split(QLatin1Char(';'))) {
+                        statement = statement.simplified();
+                        while (statement.startsWith(QLatin1Char('}')))
+                            statement = statement.mid(1).trimmed();
+                        if (statement.isEmpty())
+                            continue;
+                        QStringList words = statement.split(QLatin1Char(' '));
+                        const bool end = words.first() == QLatin1String("end");
+                        if (end)
+                            words.removeFirst();
+                        while (!words.isEmpty() && words.first().startsWith(QLatin1Char('[')) && end)
+                            words.removeFirst(); // the multiplicity of the end
+                        QString kind;
+                        while (!words.isEmpty() && kinds.contains(words.first()))
+                            kind = words.takeFirst();
+                        const QString text = words.join(QLatin1Char(' '));
+                        if (end)
+                            compartmentFor(QStringLiteral("ends")).append(entry(id, text, fullText));
+                        else if (!kind.isEmpty() && kind != QLatin1String("ref"))
+                            compartmentFor(kind + QLatin1Char('s')).append(entry(id, text, fullText));
+                        else
+                            compartmentFor(QStringLiteral("text")).append(entry(id, statement, fullText));
+                    }
+                    for (const auto &[title, entries]: compartments)
+                        addCompartment(node.Compartments, title, entries);
+                    return;
+                }
                 QVariantList parameters;
                 for (const auto &parameter: summary.Parameters)
                     parameters.append(entry(id, QString::fromStdString(parameter), fullText));
@@ -5851,7 +7261,9 @@ namespace StructuraSystems::Client {
                     addCompartment(node.Compartments, QStringLiteral("parameters"), parameters + result);
                     addCompartment(node.Compartments, QStringLiteral("attributes"), attributes);
                 } else if (element.kind() == ElementKind::PortDefinition) {
-                    // port def: directed attributes among the directed features ("in attribute x : Real")
+                    // port def: directed attributes among the directed features, first as in table 10; written as the
+                    // graphical BNF has it: FeatureDirection DefinitionBodyItem ("in attribute attribute1 :
+                    // AttributeDef1"), direction and keyword in bold like in every compartment
                     QVariantList directed;
                     for (auto value: parameters) {
                         auto map = value.toMap();
@@ -5864,12 +7276,13 @@ namespace StructuraSystems::Client {
                             }
                         }
                         map[QStringLiteral("text")] = text;
+                        map[QStringLiteral("rich")] = richEntryText(text, map.value(QStringLiteral("keyword")).toString());
                         directed.append(map);
                     }
                     for (auto &compartment: rest) {
                         auto map = compartment.toMap();
                         if (map.value(QStringLiteral("title")).toString() == QLatin1String("directed features")) {
-                            map[QStringLiteral("entries")] = map.value(QStringLiteral("entries")).toList() + directed;
+                            map[QStringLiteral("entries")] = directed + map.value(QStringLiteral("entries")).toList();
                             compartment = map;
                             directed.clear();
                         }
@@ -5963,6 +7376,8 @@ namespace StructuraSystems::Client {
                 node.Keyword = Diagram::isTemporalKeyword(element.declaredKeyword())
                                ? QStringLiteral("«") + QString::fromStdString(*element.declaredKeyword()) + QStringLiteral("»")
                                : element.kind() == ElementKind::OccurrenceUsage ? QStringLiteral("«occurrence»")
+                               : element.kind() == ElementKind::EventOccurrence ? QStringLiteral("«event occurrence»")
+                               : element.kind() == ElementKind::ActionPerformance ? QStringLiteral("«perform action»")
                                : element.kind() == ElementKind::ItemUsage ? QStringLiteral("«item»")
                                : element.kind() == ElementKind::Attribute ? QStringLiteral("«attribute»")
                                                                           : QStringLiteral("«part»");
@@ -6237,7 +7652,7 @@ namespace StructuraSystems::Client {
             else if (keyword.find("snapshot") != std::string::npos)
                 snapshots.append(entry(child, text));
             else if (std::find(prefixes.begin(), prefixes.end(), "individual") != prefixes.end())
-                individuals.append(entry(child, QString::fromStdString(Diagram::defaultKeyword(owned.kind())) + QLatin1Char(' ') + text));
+                individuals.append(entry(child, text)); // individuals-compartment-element: no kind keyword (8.2.3.9)
             else if (owned.kind() == ElementKind::OccurrenceUsage)
                 occurrences.append(entry(child, text));
         }
@@ -6325,15 +7740,31 @@ namespace StructuraSystems::Client {
                     break;
                 }
                 case ElementKind::PortUsage:
-                    if (!partLike || inherited || portsAsText) // on a part its own ports are drawn on its border
+                    if (inherited && !portsAsText && inheritedPortsOnBorder(element.id()))
+                        break; // drawn on its border as well (table 9)
+                    if (isEndOf(childElement, element))
+                        ports.append(entry(child, mark + usageText(Model, child) + specializationText(Model, child)));
+                    else if (!partLike || inherited || portsAsText) // on a part its own ports are drawn on its border
                         ports.append(entry(child, mark + decorate(childElement, usageText(Model, child)) + specializationText(Model, child)));
                     break;
                 case ElementKind::PartUsage:
                     if (inherited && inheritedAsNodes)
                         break; // drawn as node of its own (^part1)
-                    if (!partLike || inherited || partsAsText) // in an item: a list; in a part: its own parts are nodes with composition
-                        parts.append(entry(child, mark + decorate(childElement, usageText(Model, child)) +
-                                                  specializationText(Model, child)));
+                    if (!partLike || inherited || partsAsText) { // in an item: a list; in a part: its own parts are nodes with composition
+                        if (isEndOf(childElement, element)) {
+                            // ends-compartment-element = QualifiedName (':' QualifiedName)?: "end1 : Part1", without
+                            // "end" and the multiplicity (drawn at the line ends instead, table 11)
+                            parts.append(entry(child, mark + usageText(Model, child) + specializationText(Model, child)));
+                        } else if (isIndividual(childElement)) {
+                            // individuals-compartment (8.2.3.9): "part1 : PartDef1_1 [1..*] ordered nonunique",
+                            // the compartment says individual
+                            individuals.append(entry(child, decorate(childElement, mark + usageText(Model, child), false, "individual") +
+                                                            specializationText(Model, child) + valueText(childElement)));
+                        } else {
+                            parts.append(entry(child, mark + decorate(childElement, usageText(Model, child)) +
+                                                      specializationText(Model, child) + valueText(childElement)));
+                        }
+                    }
                     break;
                 case ElementKind::EventOccurrence: {
                     // "then" when a succession from the event before leads to it
@@ -6352,13 +7783,15 @@ namespace StructuraSystems::Client {
                         // occurrences-, individuals-, timeslices-, snapshots-compartment (8.2.3.9): the element is
                         // el-prefix? OccurrenceUsagePrefix usage-cp, the compartment names the portion kind
                         const std::string keyword = childElement.declaredKeyword().value_or("occurrence");
-                        const QString text = decorate(childElement, mark + usageText(Model, child)) + valueText(childElement);
+                        const bool individual = isIndividual(childElement);
+                        const QString text = decorate(childElement, mark + usageText(Model, child), false,
+                                                      individual ? "individual" : nullptr) +
+                                             specializationText(Model, child) + valueText(childElement);
                         if (keyword.find("snapshot") != std::string::npos)
                             snapshots.append(entry(child, text));
                         else if (keyword.find("timeslice") != std::string::npos)
                             timeslices.append(entry(child, text));
-                        else if (std::find(childElement.prefixes().begin(), childElement.prefixes().end(), "individual") !=
-                                 childElement.prefixes().end())
+                        else if (individual)
                             individuals.append(entry(child, text));
                         else
                             occurrences.append(entry(child, text));
@@ -6418,7 +7851,7 @@ namespace StructuraSystems::Client {
                     if (role == "entry" || role == "do" || role == "exit")
                         stateActions.append(entry(child, QString::fromStdString(role) + QLatin1Char(' ') +
                                                          decorate(childElement, mark + usageText(Model, child))));
-                    else
+                    else if (inherited || (!performActionNode(child) && !performDrawnAsArrow(child)))
                         performs.append(entry(child, mark + decorate(childElement, usageText(Model, child))));
                     break;
                 }
@@ -6747,20 +8180,23 @@ namespace StructuraSystems::Client {
         constexpr qreal MaximumContainerRowWidth = 1600.0;
 
         /// Places sizes in rows (left to right, wrapping at maxWidth). Returns the positions and the total size.
-        QSizeF flow(const std::vector<QSizeF> &sizes, qreal maxWidth, std::vector<QPointF> &positions) {
+        /// gaps: the room after each node in its row (default LayoutGap)
+        QSizeF flow(const std::vector<QSizeF> &sizes, qreal maxWidth, std::vector<QPointF> &positions,
+                    const std::vector<qreal> &gaps = {}) {
             positions.clear();
             qreal x = 0;
             qreal y = 0;
             qreal rowHeight = 0;
             qreal width = 0;
-            for (const auto &size: sizes) {
+            for (std::size_t i = 0; i < sizes.size(); ++i) {
+                const auto &size = sizes[i];
                 if (x > 0 && x + size.width() > maxWidth) {
                     x = 0;
                     y += rowHeight + LayoutRowGap;
                     rowHeight = 0;
                 }
                 positions.emplace_back(x, y);
-                x += size.width() + LayoutGap;
+                x += size.width() + (i < gaps.size() ? gaps[i] : LayoutGap);
                 rowHeight = std::max(rowHeight, size.height());
                 width = std::max(width, x - LayoutGap);
             }
@@ -6808,37 +8244,230 @@ namespace StructuraSystems::Client {
         return ports;
     }
 
+    std::optional<QRectF> DiagramController::innerCounterpart(ElementId port) const {
+        // a port of a part drawn around its parts, bound / connected to a port of one of them: where that port is
+        const auto anchor = anchorOf(port);
+        const auto *anchorNode = anchor ? Nodes->find(*anchor) : nullptr;
+        if (!anchorNode || !anchorNode->Container || derivedPort(port) || !Model.contains(port))
+            return std::nullopt;
+        for (const auto &relationship: Model.relationships()) {
+            if (relationship.Kind != RelationshipKind::Connection && relationship.Kind != RelationshipKind::Binding &&
+                relationship.Kind != RelationshipKind::Interface && relationship.Kind != RelationshipKind::Flow)
+                continue;
+            ElementId other = 0;
+            std::string feature;
+            if (relationship.Source == port && relationship.SourceFeature.empty()) {
+                other = relationship.Target;
+                feature = relationship.TargetFeature;
+            } else if (relationship.Target == port && relationship.TargetFeature.empty()) {
+                other = relationship.Source;
+                feature = relationship.SourceFeature;
+            } else {
+                continue;
+            }
+            if (!Model.contains(other) || !Model.isAncestor(*anchor, other))
+                continue;
+            if (feature.empty()) {
+                if (Model.element(other).kind() == ElementKind::PortUsage && Nodes->find(other))
+                    return Nodes->find(other)->Rect;
+                continue;
+            }
+            const std::string name = feature.substr(0, feature.find('.'));
+            for (const auto &[id, derived]: DerivedPorts) {
+                if (derived.Anchor == other && Model.element(derived.Port).name() == name && Nodes->find(id))
+                    return Nodes->find(id)->Rect;
+            }
+        }
+        return std::nullopt;
+    }
+
+    bool DiagramController::connectedOnLeft(ElementId port) const {
+        const auto anchor = anchorOf(port);
+        const auto *anchorNode = anchor ? Nodes->find(*anchor) : nullptr;
+        if (!anchorNode)
+            return false;
+        const ElementId element = elementOf(port);
+        const auto *derived = derivedPort(port);
+        const std::string name = Model.element(element).name();
+        // whether an end of a connection / binding / interface / flow is this port
+        const auto isThis = [&](ElementId end, const std::string &feature) {
+            if (!derived)
+                return end == element && feature.empty();
+            return end == derived->Anchor && feature.substr(0, feature.find('.')) == name;
+        };
+        // where the other end is drawn: its node, or the part a port of it is drawn on
+        const auto drawnAt = [&](ElementId end) -> std::optional<QRectF> {
+            if (Model.element(end).kind() == ElementKind::PortUsage) {
+                if (const auto other = portAnchor(Model, end); other && Nodes->find(*other))
+                    return Nodes->find(*other)->Rect;
+            }
+            if (const auto *node = Nodes->find(end))
+                return node->Rect;
+            return std::nullopt;
+        };
+        const QRectF rect = anchorNode->Rect;
+        for (const auto &relationship: Model.relationships()) {
+            if (relationship.Kind != RelationshipKind::Connection && relationship.Kind != RelationshipKind::Binding &&
+                relationship.Kind != RelationshipKind::Interface && relationship.Kind != RelationshipKind::Flow)
+                continue;
+            std::optional<ElementId> other;
+            if (isThis(relationship.Source, relationship.SourceFeature))
+                other = relationship.Target;
+            else if (isThis(relationship.Target, relationship.TargetFeature))
+                other = relationship.Source;
+            if (!other)
+                continue;
+            const auto otherRect = drawnAt(*other);
+            if (!otherRect || *otherRect == rect)
+                continue;
+            // bound to a port of the part it is drawn in: the side of that part it is nearer to; a port of a part
+            // bound to something inside it: the side that is inside; otherwise towards the other end
+            if (otherRect->contains(rect)) {
+                // the side the port of the outer part is on (decided by this part): both face each other, a straight
+                // line (table 9: p1 of part1 and p2 of part2 on the left)
+                if (Model.element(*other).kind() == ElementKind::PortUsage) {
+                    if (const auto *otherPort = Nodes->find(*other))
+                        return otherPort->Rect.center().x() < rect.center().x();
+                }
+                return rect.center().x() < otherRect->center().x();
+            }
+            // a port of the outer part bound to one inside: on the side that part is nearer to (in the middle: right)
+            if (rect.contains(*otherRect))
+                return otherRect->center().x() < rect.center().x() - 1;
+            return otherRect->center().x() < rect.center().x();
+        }
+        return false;
+    }
+
     QRectF DiagramController::portSlot(ElementId port) const {
         const auto anchor = anchorOf(port);
         const auto *anchorNode = anchor ? Nodes->find(*anchor) : nullptr;
         if (!anchorNode)
             return QRectF(0, 0, PortSize, PortSize);
         // incoming ports on the left border, all others on the right, in the order of the text
-        // ("in port p", or a port whose directed features all go in: "port fuelIn : ~FuelPort" with "out item fuel")
+        // ("in port p", or a port whose directed features all go in: "port fuelIn : ~FuelPort" with "out item fuel");
+        // a port without direction on the side of what it is connected / bound to (table 9: p1 left, p6 right)
         const auto incoming = [&](ElementId id) {
-            const auto &prefixes = Model.element(elementOf(id)).prefixes();
-            return std::find(prefixes.begin(), prefixes.end(), "in") != prefixes.end() ||
-                   portDirection(Model, elementOf(id)) == QLatin1String("in");
+            const auto &element = Model.element(elementOf(id));
+            const auto &prefixes = element.prefixes();
+            const QString direction = portDirection(Model, elementOf(id));
+            if (std::find(prefixes.begin(), prefixes.end(), "in") != prefixes.end() || direction == QLatin1String("in"))
+                return true;
+            const bool directed = !direction.isEmpty() ||
+                                  std::find(prefixes.begin(), prefixes.end(), "out") != prefixes.end() ||
+                                  std::find(prefixes.begin(), prefixes.end(), "inout") != prefixes.end();
+            return !directed && connectedOnLeft(id);
+        };
+        const QRectF rect = anchorNode->Rect;
+        // a port of a port ("port p0 : PortDef0 { port p1 : PortDef1; ... }", table 9): on the outer edge of that
+        // port, which is drawn as long as its ports need
+        if (const auto parent = parentPort(port)) {
+            const auto *parentNode = Nodes->find(*parent);
+            if (parentNode) {
+                int index = 0;
+                for (const ElementId sibling: subPorts(*parent)) {
+                    if (sibling == port)
+                        break;
+                    ++index;
+                }
+                const bool left = parentNode->Rect.center().x() <= rect.center().x();
+                const qreal x = left ? parentNode->Rect.left() : parentNode->Rect.right();
+                const qreal y = parentNode->Rect.top() + PortSize / 2 + 6 + index * PortSpacing;
+                return QRectF(x - PortSize / 2, y - PortSize / 2, PortSize, PortSize);
+            }
+        }
+        // a port with ports of its own on the left (table 9 "Part with Ports"), unless it has a direction
+        const auto onLeft = [&](ElementId id) { return incoming(id) || (!subPorts(id).empty() && !connectedRight(id)); };
+        const auto slotCount = [&](ElementId id) {
+            const std::size_t inner = subPorts(id).size();
+            return inner == 0 ? 1 : int(inner) + 1;
         };
         int index = 0;
         for (const ElementId other: portsOf(*anchor)) {
             if (other == port)
                 break;
-            if (incoming(other) == incoming(port))
-                ++index;
+            if (!parentPort(other) && onLeft(other) == onLeft(port))
+                index += slotCount(other);
         }
-        const QRectF rect = anchorNode->Rect;
+        const int own = slotCount(port);
         // as many as fit on the side; the others continue along the bottom border (no two on the same spot)
         const int onSide = std::max(1, int((rect.height() - PortTop - PortSize / 2) / PortSpacing) + 1);
+        if (own > 1) {
+            const qreal x = onLeft(port) ? rect.left() : rect.right();
+            const qreal top = rect.top() + PortTop - PortSize / 2 + index * PortSpacing;
+            return QRectF(x - PortSize / 2, top, PortSize, (own - 1) * PortSpacing + 12);
+        }
         if (index < onSide) {
-            const qreal x = incoming(port) ? rect.left() : rect.right();
-            const qreal y = rect.top() + PortTop + index * PortSpacing;
+            const qreal x = onLeft(port) ? rect.left() : rect.right();
+            qreal y = rect.top() + PortTop + index * PortSpacing;
+            // in the interconnection view level with the port inside it is bound to (a straight line, table 9)
+            if (const auto inner = innerCounterpart(port))
+                y = std::clamp(inner->center().y(), rect.top() + PortSize, rect.bottom() - PortSize);
             return QRectF(x - PortSize / 2, y - PortSize / 2, PortSize, PortSize);
         }
         const qreal along = PortTop + (index - onSide) * PortSpacing;
-        const qreal x = incoming(port) ? std::min(rect.left() + along, rect.right())
-                                       : std::max(rect.right() - along, rect.left());
+        const qreal x = onLeft(port) ? std::min(rect.left() + along, rect.right())
+                                     : std::max(rect.right() - along, rect.left());
         return QRectF(x - PortSize / 2, rect.bottom() - PortSize / 2, PortSize, PortSize);
+    }
+
+    std::optional<ElementId> DiagramController::parentPort(ElementId port) const {
+        if (derivedPort(port) || !Model.contains(port))
+            return std::nullopt;
+        const ElementId owner = Model.element(port).owner();
+        if (owner == RootId || Model.element(owner).kind() != ElementKind::PortUsage || !Nodes->find(owner))
+            return std::nullopt;
+        return owner;
+    }
+
+    std::vector<ElementId> DiagramController::subPorts(ElementId port) const {
+        std::vector<ElementId> ports;
+        if (derivedPort(port) || !Model.contains(port) || Model.element(port).kind() != ElementKind::PortUsage)
+            return ports;
+        for (const ElementId child: Model.children(port)) {
+            if (Model.element(child).kind() == ElementKind::PortUsage && Nodes->find(child))
+                ports.push_back(child);
+        }
+        return ports;
+    }
+
+    bool DiagramController::connectedRight(ElementId port) const {
+        // connected / bound to something on the right (then not on the left after all)
+        bool connected = false;
+        for (const auto &relationship: Model.relationships()) {
+            if ((relationship.Kind == RelationshipKind::Connection || relationship.Kind == RelationshipKind::Binding ||
+                 relationship.Kind == RelationshipKind::Interface || relationship.Kind == RelationshipKind::Flow) &&
+                (relationship.Source == port || relationship.Target == port))
+                connected = true;
+        }
+        return connected && !connectedOnLeft(port);
+    }
+
+    void DiagramController::settlePorts() {
+        // every port on the border of the part it belongs to: those nobody placed by hand in their slot (on the side
+        // of what they are connected to, which changes when parts are moved), the others where they are, on the border
+        // (twice: a port of a part drawn around its parts goes level with the port inside, placed first)
+        for (int pass = 0; pass < 2; ++pass)
+        for (std::size_t i = 0; i < Nodes->nodes().size(); ++i) {
+            const auto &node = Nodes->nodes()[i];
+            if (node.Kind != DiagramTypes::PortNode)
+                continue;
+            const ElementId port = node.Id;
+            const auto anchor = anchorOf(port);
+            const auto *anchorNode = anchor ? Nodes->find(*anchor) : nullptr;
+            if (!anchorNode)
+                continue;
+            QRectF wanted;
+            const auto parent = parentPort(port);
+            if (AutoPlacedPorts.count(port) > 0 || !subPorts(port).empty() || parent) {
+                wanted = portSlot(port); // a port with ports / of a port: where its port needs it
+            } else {
+                const QPointF center = onBorder(anchorNode->Rect, node.Rect.center());
+                wanted = QRectF(center - QPointF(PortSize / 2, PortSize / 2), QSizeF(PortSize, PortSize));
+            }
+            if (wanted != node.Rect)
+                Nodes->setRect(int(i), wanted);
+        }
     }
 
     void DiagramController::placePorts(ElementId anchor) {
@@ -6994,6 +8623,51 @@ namespace StructuraSystems::Client {
         std::sort(ports.begin(), ports.end(), [](const DiagramNode *a, const DiagramNode *b) {
             return std::make_tuple(a->Rect.top(), a->Rect.left(), a->Id) < std::make_tuple(b->Rect.top(), b->Rect.left(), b->Id);
         });
+        // the lines at ports (connections, bindings, ...): leaving the port straight out of its side, then on to the
+        // other end - a name must not lie on them, nor on the name of the line ("=") in their middle
+        std::vector<QLineF> lines;
+        std::vector<QRectF> lineNames;
+        {
+            const auto stubOf = [&](const DiagramNode *node) {
+                QPointF point = node->Rect.center();
+                if (node->Kind != DiagramTypes::PortNode)
+                    return point;
+                const QString side = portSide(QString::number(node->Id));
+                const qreal out = 16;
+                point += side == QLatin1String("left")    ? QPointF(-out, 0)
+                         : side == QLatin1String("right") ? QPointF(out, 0)
+                         : side == QLatin1String("top")   ? QPointF(0, -out)
+                                                          : QPointF(0, out);
+                return point;
+            };
+            for (const auto &edge: Edges->edges()) {
+                const auto *from = Nodes->find(edge.Source);
+                const auto *to = Nodes->find(edge.Target);
+                if (!from || !to || from == to ||
+                    (from->Kind != DiagramTypes::PortNode && to->Kind != DiagramTypes::PortNode))
+                    continue;
+                const QPointF a = stubOf(from);
+                const QPointF b = stubOf(to);
+                lines.emplace_back(from->Rect.center(), a);
+                lines.emplace_back(a, b);
+                lines.emplace_back(b, to->Rect.center());
+                if (!edge.Label.isEmpty() || edge.Kind == DiagramTypes::Binding) {
+                    const QPointF middle = (a + b) / 2;
+                    lineNames.emplace_back(middle.x() - 12, middle.y() - 20, 24, 20);
+                }
+            }
+        }
+        const auto crosses = [](const QRectF &rect, const QLineF &line) {
+            if (rect.contains(line.p1()) || rect.contains(line.p2()))
+                return true;
+            const QLineF sides[] = {{rect.topLeft(), rect.topRight()}, {rect.topRight(), rect.bottomRight()},
+                                    {rect.bottomRight(), rect.bottomLeft()}, {rect.bottomLeft(), rect.topLeft()}};
+            QPointF at;
+            for (const QLineF &side: sides)
+                if (line.intersects(side, &at) == QLineF::BoundedIntersection)
+                    return true;
+            return false;
+        };
         std::vector<QRectF> placed;
         for (const DiagramNode *port: ports) {
             const auto anchor = anchorOf(port->Id);
@@ -7004,11 +8678,15 @@ namespace StructuraSystems::Client {
             const qreal s = port->Rect.width();
             // candidates relative to the square: outside first (beside the line leaving the port), inside last
             std::vector<std::pair<QPointF, bool>> candidates; // offset, inside the part
+            // (inside above / below the line leaving the port before across it)
+            // (below the line first: the name of a binding / connection, "=", sits above it - table 9)
             if (side == QLatin1String("right"))
-                candidates = {{{s + LabelGap, -h + 1}, false}, {{s + LabelGap, s - 1}, false},
+                candidates = {{{s + LabelGap, s - 1}, false}, {{s + LabelGap, -h + 1}, false},
+                              {{-w - LabelGap, s - 1}, true}, {{-w - LabelGap, -h + 1}, true},
                               {{-w - LabelGap, (s - h) / 2}, true}};
             else if (side == QLatin1String("left"))
-                candidates = {{{-w - LabelGap, -h + 1}, false}, {{-w - LabelGap, s - 1}, false},
+                candidates = {{{-w - LabelGap, s - 1}, false}, {{-w - LabelGap, -h + 1}, false},
+                              {{s + LabelGap, s - 1}, true}, {{s + LabelGap, -h + 1}, true},
                               {{s + LabelGap, (s - h) / 2}, true}};
             else if (side == QLatin1String("top"))
                 candidates = {{{s + LabelGap, s / 2 - h - 1}, false}, {{-w - LabelGap, s / 2 - h - 1}, false},
@@ -7029,9 +8707,14 @@ namespace StructuraSystems::Client {
                         cost += overlap(padded, other->Rect);
                 for (const QRectF &label: placed)
                     cost += overlap(padded, label);
+                for (const QLineF &line: lines)
+                    if (crosses(rect, line))
+                        cost += 60.0;
+                for (const QRectF &name: lineNames)
+                    cost += overlap(padded, name);
                 for (const DiagramNode *other: others) {
-                    if (anchorNode && other == anchorNode)
-                        continue;
+                    if (anchorNode && (other == anchorNode || other->Rect.contains(anchorNode->Rect)))
+                        continue; // its part, or a part drawn around it
                     cost += overlap(padded, other->Rect);
                 }
                 // outside the part it must not cover the part itself; inside is the last resort
@@ -7040,6 +8723,9 @@ namespace StructuraSystems::Client {
                 cost += qreal(k) * 0.5; // prefer the earlier candidate on a tie
                 if (inside)
                     cost += 20.0;
+                // never beyond the left or top edge of the canvas (it could not be seen there)
+                if (rect.left() < 0 || rect.top() < 0)
+                    cost += 1000.0;
                 if (bestCost < 0 || cost < bestCost) {
                     bestCost = cost;
                     best = offset;
@@ -7541,8 +9227,29 @@ namespace StructuraSystems::Client {
         std::vector<QSizeF> sizes;
         for (const ElementId id: roots)
             sizes.push_back(measure(id, extents, framePositions));
+        // between two nodes joined by labelled lines (connections, connection defs as line): room for the labels,
+        // the role names and multiplicities at both ends
+        const auto textWidth = [](const QString &text) {
+            qreal widest = 0;
+            for (const QString &line: text.split(QLatin1Char('\n')))
+                widest = std::max(widest, line.size() * 6.5);
+            return widest;
+        };
+        std::vector<qreal> gaps(roots.size(), LayoutGap);
+        for (std::size_t i = 0; i + 1 < roots.size(); ++i) {
+            qreal label = 0;
+            qreal ends = 0;
+            for (const auto &edge: Edges->edges()) {
+                if (!((edge.Source == roots[i] && edge.Target == roots[i + 1]) ||
+                      (edge.Source == roots[i + 1] && edge.Target == roots[i])))
+                    continue;
+                label = std::max(label, textWidth(edge.Label));
+                ends = std::max(ends, textWidth(edge.SourceLabel) + textWidth(edge.TargetLabel));
+            }
+            gaps[i] = std::max(LayoutGap, std::max(label, ends) + 60.0);
+        }
         std::vector<QPointF> positions;
-        flow(sizes, MaximumRowWidth, positions);
+        flow(sizes, MaximumRowWidth, positions, gaps);
         for (std::size_t i = 0; i < roots.size(); ++i)
             place(roots[i], QPointF(LayoutMargin, LayoutMargin) + positions[i] +
                             (ViewElement && !Interconnection ? QPointF(30, 100) : QPointF()), // room for the view frame
@@ -7551,6 +9258,7 @@ namespace StructuraSystems::Client {
             if (node.Kind == DiagramTypes::PartNode || node.Kind == DiagramTypes::PartDefinitionNode)
                 placePorts(node.Id);
         }
+        settlePorts(); // facing what they are connected to, now that all are placed
         AutoLayout = true;
     }
 
@@ -7565,7 +9273,10 @@ namespace StructuraSystems::Client {
         // packages are numbered through the whole model (Package1, Package2, ... also when nested): a package moved out
         // of another one never meets one of the same name
         std::set<std::string> used;
-        if (base == "Package") {
+        // actions too: an action on the canvas named like the "perform action action1" of a part would be hidden by
+        // it there ("perform action1;" in that part names its own action), so no «perform» arrow could be drawn
+        const bool topLevelAction = base == "action" && (owner == RootId || Model.element(owner).kind() == ElementKind::Package);
+        if (base == "Package" || topLevelAction) {
             std::function<void(ElementId)> collect = [&](ElementId parent) {
                 for (const ElementId child: Model.children(parent)) {
                     used.insert(Model.element(child).name());

@@ -316,7 +316,8 @@ Pane {
                       : tile.owner.sequence && tile.tool === DiagramTypes.ToolLifeline
                       ? qsTr("Drop onto the canvas: a part of the interaction (\"ref part\"), placed among the lifelines")
                       : tile.tool === DiagramTypes.ToolEvent
-                      ? qsTr("Drop onto a lifeline (in the structure view onto a part): an event occurrence")
+                      ? (tile.owner.sequence ? qsTr("Drop onto a lifeline: an event occurrence")
+                                            : qsTr("Drop onto a part, item, action or occurrence: its event occurrence. Onto the canvas: an event occurrence of its own; draw an arrow from a part to it for «event»"))
                       : tile.tool === DiagramTypes.ToolVariationDefinition
                       ? qsTr("A variation (variation part def): drop variants onto it, the allowed choices")
                       : tile.tool === DiagramTypes.ToolVariant
@@ -353,6 +354,8 @@ Pane {
                       ? qsTr("Drop onto the canvas or a package: an import (private import Lib::*) or an alias")
                       : tile.tool === DiagramTypes.ToolConnectionDefinition
                       ? qsTr("A connection definition with its two ends (end part); its usages connect parts")
+                      : tile.tool === DiagramTypes.ToolConnectionUsage
+                      ? qsTr("A connection as box with its ends: drop it, then draw arrows from it to the parts it connects. Right-click: show as line")
                       : tile.tool === DiagramTypes.ToolFlowDefinition
                       ? qsTr("A flow definition with its two ends (end port) and an optional payload (ref :>> payload : T)")
                       : tile.tool === DiagramTypes.ToolSendAction || tile.tool === DiagramTypes.ToolAcceptAction ||
@@ -389,7 +392,7 @@ Pane {
                       ? qsTr("Drag onto the canvas, or onto a part: one of its parts (composition)")
                       : tile.feature
                       ? (tile.tool === DiagramTypes.ToolAction
-                         ? qsTr("Drag onto a part, or click to add to the selected part")
+                         ? qsTr("Drag onto a part: an action it performs («perform action»). Onto the canvas: an action of its own; draw an arrow from a part to it for «perform»")
                          : qsTr("Drag onto a part, constraint or calculation, or click to add to the selected one"))
                       : qsTr("Drag onto the canvas, or click to insert")
         ToolTip.delay: 900
@@ -841,6 +844,14 @@ Pane {
                     label: qsTr("Connection def")
                     symbol: 10
                     glyph: "⟷"
+                }
+                Tile {
+                    owner: palette
+                    tool: DiagramTypes.ToolConnectionUsage
+                    visible: palette.structure
+                    label: qsTr("Connection")
+                    symbol: 10
+                    glyph: "\u22b6"
                 }
                 Tile {
                     owner: palette

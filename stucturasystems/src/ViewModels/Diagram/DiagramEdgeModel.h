@@ -45,6 +45,8 @@ namespace StructuraSystems::Client {
         bool Dashed = false;
         /// Flow between parameters (pins): a filled arrow head at the target instead of the triangle on the line.
         bool FilledHead = false;
+        /// Connection (def) with direction indication (connection-graphical-2): an open arrow head at the target end.
+        bool Directed = false;
         /// A pin / port end: the direction the line leaves it in (set by the view; null = found from the node it is on).
         QPointF SourceOut;
         QPointF TargetOut;

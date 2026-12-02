@@ -311,6 +311,8 @@ namespace StructuraSystems::Diagram {
                 return "Assume";
             case RelationshipKind::Require:
                 return "Require";
+            case RelationshipKind::Event:
+                return "Event";
         }
         return "Unknown";
     }

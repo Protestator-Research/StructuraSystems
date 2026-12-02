@@ -146,6 +146,8 @@ namespace StructuraSystems::Diagram {
         void setEndMultiplicities(RelationshipId id, const std::string &source, const std::string &target);
         /// Flow only: written as "succession flow ..." (after the source ends, before the target starts).
         void setSuccessionFlow(RelationshipId id, bool successionFlow);
+        /// Where the relationship is written in its body (see Relationship::After).
+        void setRelationshipAfter(RelationshipId id, std::optional<ElementId> after);
         /// Message only: written as "then message ..." (true) or "message ..." (false).
         void setSequenced(RelationshipId id, bool sequenced);
         /// Allocation only: the allocation this one refines (written in its body); std::nullopt = top level.

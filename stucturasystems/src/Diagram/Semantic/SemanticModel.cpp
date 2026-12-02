@@ -130,6 +130,17 @@ namespace StructuraSystems::Diagram {
         }
 
         auto &siblings = mutableChildren(element(id).owner());
+        // written after the removed element: after the one before it (or at the beginning of the body)
+        {
+            const auto at = std::find(siblings.begin(), siblings.end(), id);
+            const ElementId previous = at == siblings.begin() || at == siblings.end() ? element(id).owner() : *(at - 1);
+            for (auto &relationship: Relationships) {
+                if (relationship.After == id) {
+                    relationship.After = previous;
+                    notify(ModelChange::Type::RelationshipChanged, relationship.Id);
+                }
+            }
+        }
         siblings.erase(std::remove(siblings.begin(), siblings.end(), id), siblings.end());
 
         for (auto it = subtree.rbegin(); it != subtree.rend(); ++it) {
@@ -504,8 +515,9 @@ namespace StructuraSystems::Diagram {
 
     void SemanticModel::setDeclaredWithThen(ElementId id, bool declaredWithThen) {
         auto &target = mutableElement(id);
-        if (declaredWithThen && target.Kind != ElementKind::ActionUsage && target.Kind != ElementKind::ControlNode)
-            throw ModelError("Only actions and control nodes are declared with 'then'");
+        if (declaredWithThen && target.Kind != ElementKind::ActionUsage && target.Kind != ElementKind::ControlNode &&
+            target.Kind != ElementKind::ActionPerformance)
+            throw ModelError("Only actions, performed actions and control nodes are declared with 'then'");
         if (target.DeclaredWithThen == declaredWithThen)
             return;
         target.DeclaredWithThen = declaredWithThen;
@@ -996,6 +1008,17 @@ namespace StructuraSystems::Diagram {
             return;
         it->SourceFeature = sourceFeature;
         it->TargetFeature = targetFeature;
+        notify(ModelChange::Type::RelationshipChanged, id);
+    }
+
+    void SemanticModel::setRelationshipAfter(RelationshipId id, std::optional<ElementId> after) {
+        auto it = std::find_if(Relationships.begin(), Relationships.end(),
+                               [id](const Relationship &relationship) { return relationship.Id == id; });
+        if (it == Relationships.end())
+            throw ModelError("Unknown relationship id " + std::to_string(id));
+        if (it->After == after)
+            return;
+        it->After = after;
         notify(ModelChange::Type::RelationshipChanged, id);
     }
 

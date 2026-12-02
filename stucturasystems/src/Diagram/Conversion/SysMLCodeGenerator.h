@@ -35,12 +35,16 @@ namespace StructuraSystems::Diagram {
         /// Writes a name as SysML identifier; quotes it ('...') if it is not a basic
         /// identifier or collides with a SysML keyword.
         [[nodiscard]] static std::string formatName(const std::string &name);
+        /// How 'target' is named from inside 'context' ("part2.part4", "Pkg::Part1").
+        [[nodiscard]] static std::string reference(const SemanticModel &model, ElementId context, ElementId target);
 
     private:
         void generateElement(const SemanticModel &model, ElementId id, std::size_t depth, std::string &out) const;
         /// ";" or the body in braces (with "until c;" / "else { ... }" behind it) and the line break.
         void generateBody(const SemanticModel &model, ElementId id, std::size_t depth, std::string &out) const;
         void generateSuccessionsFrom(const SemanticModel &model, ElementId source, std::size_t depth, std::string &out) const;
+        void generateRelationshipsAfter(const SemanticModel &model, ElementId owner, ElementId after, std::size_t depth,
+                                        std::string &out) const;
         void generateOwnedRelationships(const SemanticModel &model, ElementId owner, std::size_t depth,
                                         std::string &out) const;
         /// One relationship written in the body of owner (an allocation with the allocations refining it).

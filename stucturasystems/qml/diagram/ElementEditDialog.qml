@@ -14,7 +14,10 @@ Dialog {
 
     property DiagramController controller
     property string elementId
+    property string inheritedIn
     property var details: ({})
+    /** A connection drawn as box ("connection c : C { end part end1 ::> part1; }"): edited in a form. */
+    readonly property bool connectionBox: details.isConnectionBox === true
     /** The prefixes of the standard switched on ("abstract": true, ...). */
     property var flags: ({})
 
@@ -47,8 +50,10 @@ Dialog {
         flags = copy
     }
 
-    function openFor(id) {
+    function openFor(id, context) {
         elementId = id
+        // "^port2" opened in Part2: declared in Part1, inherited by Part2 - say so, offer to redefine it there
+        inheritedIn = context !== undefined && context.length > 0 && controller.isInheritedEntry(context, id) ? context : ""
         details = controller.elementDetails(id)
         if (details.name === undefined)
             return
@@ -57,7 +62,8 @@ Dialog {
         portModel.clear()
         if (details.hasPorts === true) {
             for (const port of details.ports)
-                portModel.append({ portId: port.id, portName: port.name, portType: port.typeName, createType: true })
+                portModel.append({ portId: port.id, portName: port.name, portType: port.typeName,
+                                   portMultiplicity: port.multiplicity || "", createType: true })
         }
         multiplicityField.text = details.multiplicity
         valueField.text = details.value
@@ -92,8 +98,19 @@ Dialog {
         targetField.text = details.target !== undefined ? details.target : ""
         aboutField.text = details.about !== undefined ? details.about : ""
         errorLabel.text = ""
+        if (details.isConnectionBox === true) {
+            connectionNameField.text = details.connectionName
+            connectionTypeBox.editText = details.connectionType
+            endModel.clear()
+            for (const end of details.connectionEnds)
+                endModel.append({ endRole: end.role, endTarget: end.target, endMultiplicity: end.multiplicity })
+            furtherArea.text = details.connectionFurther
+            asLineCheck.checked = false
+        }
         open()
-        if (details.isTextual) {
+        if (details.isConnectionBox === true) {
+            connectionNameField.forceActiveFocus()
+        } else if (details.isTextual) {
             textArea.forceActiveFocus()
         } else {
             nameField.forceActiveFocus()
@@ -101,11 +118,13 @@ Dialog {
         }
     }
 
-    /** A free name for a new port: port1, port2, ... */
+    /** A free name for a new port: port1, port2, ... (not one it inherits: that one would be redefined) */
     function newPortName() {
         let taken = {}
         for (let i = 0; i < portModel.count; ++i)
             taken[portModel.get(i).portName] = true
+        for (const name of controller.inheritedNames(elementId))
+            taken[name] = true
         let n = 1
         while (taken["port" + n])
             ++n
@@ -127,6 +146,7 @@ Dialog {
             for (let i = 0; i < portModel.count; ++i) {
                 const port = portModel.get(i)
                 ports.push({ id: port.portId, name: port.portName, typeName: port.portType,
+                             multiplicity: port.portMultiplicity,
                              createType: port.createType && controller.portTypeStatus(port.portType).known === false })
             }
             values.ports = ports
@@ -176,9 +196,35 @@ Dialog {
             values.target = targetField.text
         if (details.hasAbout)
             values.about = aboutField.text
-        const error = details.isTextual
-                      ? controller.updateElement(elementId, { text: textArea.text })
-                      : controller.updateElement(elementId, values)
+        if (details.isConnectionBox === true) {
+            let ends = []
+            for (let i = 0; i < endModel.count; ++i) {
+                const end = endModel.get(i)
+                ends.push({ role: end.endRole, target: end.endTarget, multiplicity: end.endMultiplicity })
+            }
+            commit({ connectionBox: true, name: connectionNameField.text, typeName: connectionTypeBox.editText,
+                     ends: ends, further: furtherArea.text, asLine: asLineCheck.checked })
+            return
+        }
+        if (details.isTextual) {
+            commit({ text: textArea.text })
+            return
+        }
+        // changes beyond this element (renamed references, the declaring element, redefinitions, deleted ports): asked first
+        const impact = controller.editImpact(elementId, values, inheritedIn)
+        if (impact.items !== undefined && impact.items.length > 0) {
+            impactDialog.values = values
+            impactDialog.items = impact.items
+            impactDialog.renames = impact.renames === true
+            renameReferencesCheck.checked = true
+            impactDialog.open()
+            return
+        }
+        commit(values)
+    }
+
+    function commit(values) {
+        const error = controller.updateElement(elementId, values)
         if (error.length > 0)
             errorLabel.text = error
         else
@@ -188,7 +234,7 @@ Dialog {
     parent: Overlay.overlay
     anchors.centerIn: parent
     modal: true
-    width: details.isTextual === true || details.hasExpression === true || details.hasDoc === true || details.hasPorts === true ? 620 : 460
+    width: details.isTextual === true || details.hasExpression === true || details.hasDoc === true || details.hasPorts === true ? 620 : 560
     title: qsTr("Edit %1").arg(details.kindLabel !== undefined ? details.kindLabel : "")
 
     footer: DialogFooter {
@@ -198,24 +244,77 @@ Dialog {
             onClicked: dialog.reject()
         }
         Button {
-            text: qsTr("Apply")
+            // an inherited feature: the changes go to where it is declared - said on the button
+            text: dialog.inheritedIn.length > 0
+                  ? qsTr("Apply to %1").arg(dialog.controller.declaredIn(dialog.elementId)) : qsTr("Apply")
             highlighted: true
             onClicked: dialog.apply()
         }
     }
 
+    // the content never wider than the dialog: otherwise it sticks out of the white background
     GridLayout {
         width: dialog.availableWidth
+        implicitWidth: dialog.availableWidth
         columns: 2
         columnSpacing: 12
         rowSpacing: 8
+
+        // an inherited feature: what is changed here is changed where it is declared (and in all that inherit it);
+        // its own one in the node it was chosen in is its redefinition ("port :>> port2;", no '^' any more)
+        Rectangle {
+            Layout.columnSpan: 2
+            Layout.fillWidth: true
+            Layout.preferredHeight: inheritedColumn.implicitHeight + 16
+            visible: dialog.inheritedIn.length > 0
+            radius: 6
+            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10)
+            border.color: Theme.accent
+            border.width: 1
+
+            ColumnLayout {
+                id: inheritedColumn
+
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 6
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: dialog.inheritedIn.length > 0
+                          ? qsTr("Inherited (^) from %1: changes here change it there and wherever it is inherited.")
+                                .arg(dialog.controller.declaredIn(dialog.elementId))
+                          : ""
+                }
+                Button {
+                    objectName: "redefineHereButton"
+                    text: dialog.inheritedIn.length > 0
+                          ? qsTr("Redefine in %1 instead (:>>)").arg(dialog.controller.elementName(dialog.inheritedIn))
+                          : ""
+                    onClicked: {
+                        const node = dialog.inheritedIn
+                        const inherited = dialog.elementId
+                        const error = dialog.controller.redefineInherited(node, inherited)
+                        if (error.length > 0) {
+                            dialog.controller.statusMessage(error)
+                            return
+                        }
+                        const own = dialog.controller.redefiningFeature(node, inherited)
+                        if (own.length > 0)
+                            dialog.openFor(own, "")
+                        else
+                            dialog.close()
+                    }
+                }
+            }
+        }
 
         // Statement kept as text (constraint, function, ...)
         ScrollView {
             Layout.columnSpan: 2
             Layout.fillWidth: true
             Layout.preferredHeight: 260
-            visible: dialog.details.isTextual === true
+            visible: dialog.details.isTextual === true && !dialog.connectionBox
 
             TextArea {
                 id: textArea
@@ -321,6 +420,161 @@ Dialog {
             onAccepted: dialog.apply()
         }
 
+        // a connection as box (table 11): name, its connection def, its ends - "end [m] part role ::> target;"
+        Label {
+            visible: dialog.connectionBox
+            text: qsTr("Name")
+            color: Theme.textSecondary
+        }
+        TextField {
+            id: connectionNameField
+            objectName: "connectionNameField"
+            visible: dialog.connectionBox
+            Layout.fillWidth: true
+            placeholderText: qsTr("connection1")
+            onAccepted: dialog.apply()
+        }
+        Label {
+            visible: dialog.connectionBox
+            text: qsTr("Definition")
+            color: Theme.textSecondary
+        }
+        ComboBox {
+            id: connectionTypeBox
+            objectName: "connectionTypeBox"
+            visible: dialog.connectionBox
+            Layout.fillWidth: true
+            editable: true
+            model: dialog.details.connectionDefinitions !== undefined ? dialog.details.connectionDefinitions : []
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("The connection def it is defined by (optional); its ends name the ends here")
+        }
+        Label {
+            visible: dialog.connectionBox
+            Layout.alignment: Qt.AlignTop
+            Layout.topMargin: 10
+            text: qsTr("Ends")
+            color: Theme.textSecondary
+        }
+        ColumnLayout {
+            visible: dialog.connectionBox
+            Layout.fillWidth: true
+            spacing: 4
+
+            ListModel {
+                id: endModel
+            }
+            ListView {
+                objectName: "connectionEndList"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(contentHeight, 240)
+                visible: endModel.count > 0
+                clip: true
+                spacing: 4
+                boundsBehavior: Flickable.StopAtBounds
+                model: endModel
+                ScrollIndicator.vertical: ScrollIndicator {}
+
+                delegate: RowLayout {
+                    id: endRow
+
+                    required property int index
+                    required property string endRole
+                    required property string endTarget
+                    required property string endMultiplicity
+
+                    width: ListView.view.width
+                    spacing: 6
+
+                    TextField {
+                        Layout.preferredWidth: 100
+                        text: endRow.endRole
+                        placeholderText: qsTr("role")
+                        Accessible.name: qsTr("Name of the end")
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("The name of the end (from the connection def)")
+                        onTextEdited: endModel.setProperty(endRow.index, "endRole", text)
+                    }
+                    Label {
+                        text: "::>"
+                        color: Theme.textSecondary
+                    }
+                    ComboBox {
+                        // (filled first: the model would otherwise write its first entry into the end)
+                        property bool ready: false
+
+                        Layout.fillWidth: true
+                        editable: true
+                        model: dialog.details.connectionCandidates !== undefined ? dialog.details.connectionCandidates : []
+                        Accessible.name: qsTr("What the end connects")
+                        Component.onCompleted: {
+                            const at = find(endRow.endTarget)
+                            currentIndex = at
+                            editText = endRow.endTarget
+                            ready = true
+                        }
+                        onEditTextChanged: if (ready && editText !== endRow.endTarget) endModel.setProperty(endRow.index, "endTarget", editText)
+                    }
+                    TextField {
+                        Layout.preferredWidth: 64
+                        text: endRow.endMultiplicity
+                        placeholderText: qsTr("mult.")
+                        Accessible.name: qsTr("Multiplicity of the end")
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Multiplicity, e.g. 1, 0..1, 1..* (optional)")
+                        onTextEdited: endModel.setProperty(endRow.index, "endMultiplicity", text)
+                    }
+                    ToolButton {
+                        text: "\u2715"
+                        Accessible.name: qsTr("Remove end")
+                        onClicked: endModel.remove(endRow.index)
+                    }
+                }
+            }
+            Button {
+                objectName: "addConnectionEndButton"
+                text: qsTr("Add end")
+                onClicked: {
+                    const roles = dialog.controller.connectionEndRoles(dialog.elementId, connectionTypeBox.editText)
+                    const n = endModel.count
+                    endModel.append({ endRole: n < roles.length ? roles[n] : "end" + (n + 1), endTarget: "", endMultiplicity: "" })
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                font.pixelSize: 11
+                color: Theme.textSecondary
+                text: qsTr("Ends can also be added by drawing arrows from the box to the parts.")
+            }
+        }
+        Label {
+            visible: dialog.connectionBox
+            Layout.alignment: Qt.AlignTop
+            Layout.topMargin: 6
+            text: qsTr("Further")
+            color: Theme.textSecondary
+        }
+        ScrollView {
+            visible: dialog.connectionBox
+            Layout.fillWidth: true
+            Layout.preferredHeight: 70
+            TextArea {
+                id: furtherArea
+                font.family: Theme.monoFamily
+                font.pixelSize: 12
+                placeholderText: qsTr("optional, e.g. attribute :>> bandwidth = 100.0;")
+                Accessible.name: qsTr("Further features of the connection")
+            }
+        }
+        CheckBox {
+            id: asLineCheck
+            objectName: "connectionAsLineCheck"
+            visible: dialog.connectionBox
+            Layout.columnSpan: 2
+            text: qsTr("Show as line (connection ... connect a to b)")
+        }
+
         // ports of a part (or port definition, item, ...): listed here, connected in the diagram
         Label {
             visible: dialog.details.hasPorts === true
@@ -356,6 +610,7 @@ Dialog {
                     required property int index
                     required property string portName
                     required property string portType
+                    required property string portMultiplicity
                     required property bool createType
 
                     width: ListView.view.width
@@ -383,6 +638,18 @@ Dialog {
                         onCreateTypeChanged: if (createType !== portRow.createType) portModel.setProperty(portRow.index, "createType", createType)
                         onAccepted: dialog.apply()
                     }
+                    // "port port6 : PortDef6 [*];" (the multiplicity without brackets, as for the element)
+                    TextField {
+                        Layout.preferredWidth: 64
+                        Layout.alignment: Qt.AlignTop
+                        text: portRow.portMultiplicity
+                        placeholderText: qsTr("1..*")
+                        Accessible.name: qsTr("Port multiplicity")
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Multiplicity, e.g. 1, 0..1, 1..*, *")
+                        onTextEdited: portModel.setProperty(portRow.index, "portMultiplicity", text)
+                        onAccepted: dialog.apply()
+                    }
                     ToolButton {
                         Layout.alignment: Qt.AlignTop
                         text: "\u2715"
@@ -398,7 +665,8 @@ Dialog {
                 flat: true
                 text: qsTr("+ Add port")
                 onClicked: {
-                    portModel.append({ portId: "", portName: dialog.newPortName(), portType: "", createType: true })
+                    portModel.append({ portId: "", portName: dialog.newPortName(), portType: "", portMultiplicity: "",
+                                       createType: true })
                     portList.positionViewAtEnd()
                 }
             }
@@ -527,6 +795,7 @@ Dialog {
             Layout.columnSpan: 2
             visible: dialog.details.hasRedefinitions === true
             enabled: redefinesField.text.trim().length > 0
+            Layout.maximumWidth: dialog.availableWidth
             text: qsTr("No name of its own: named like the redefined feature (\"part :>> cyl[4];\")")
         }
 
@@ -791,6 +1060,55 @@ Dialog {
             Layout.columnSpan: 2
             visible: dialog.details.isAction === true
             text: qsTr("Reference an existing action (perform name;)")
+        }
+
+        Dialog {
+            id: impactDialog
+            objectName: "editImpactDialog"
+
+            property var values: ({})
+            property var items: []
+            property bool renames: false
+
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            modal: true
+            width: 540
+            title: qsTr("This also changes other elements")
+            standardButtons: Dialog.Ok | Dialog.Cancel
+            onAccepted: {
+                let values = Object.assign({}, impactDialog.values)
+                values.renameReferences = impactDialog.renames && renameReferencesCheck.checked
+                dialog.commit(values)
+            }
+
+            ColumnLayout {
+                width: parent.width
+                spacing: 8
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Apply the change anyway?")
+                    font.bold: true
+                }
+                ListView {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(contentHeight, 300)
+                    clip: true
+                    model: impactDialog.items
+                    spacing: 4
+                    delegate: Label {
+                        required property var modelData
+                        width: ListView.view.width
+                        text: "\u2022 " + modelData
+                        wrapMode: Text.Wrap
+                    }
+                }
+                CheckBox {
+                    id: renameReferencesCheck
+                    visible: impactDialog.renames
+                    text: qsTr("Rename these references as well (else they name nothing)")
+                }
+            }
         }
 
         Label {

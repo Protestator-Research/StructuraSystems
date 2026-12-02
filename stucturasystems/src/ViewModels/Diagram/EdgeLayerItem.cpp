@@ -345,7 +345,7 @@ namespace StructuraSystems::Client {
                     path = EdgeRouting::routeOf(*Nodes, Edges->edges(), edge);
                 } else {
                     QLineF line(outline(*source, shape(*target).center()), outline(*target, shape(*source).center()));
-                    const qreal offset = EdgeRouting::parallelOffset(Edges->edges(), edge);
+                    const qreal offset = EdgeRouting::parallelOffset(Edges->edges(), edge, Nodes);
                     if (std::abs(offset) > 0 && line.length() > 1e-6) {
                         QPointF normal(-(line.dy()), line.dx());
                         normal /= line.length();
@@ -355,7 +355,7 @@ namespace StructuraSystems::Client {
                 }
                 if (path.size() < 2)
                     continue;
-                const bool parallel = std::abs(EdgeRouting::parallelOffset(Edges->edges(), edge)) > 0;
+                const bool parallel = std::abs(EdgeRouting::parallelOffset(Edges->edges(), edge, Nodes)) > 0;
                 const QPointF start = path.front();
                 const QPointF end = path.back();
                 const QPointF afterStart = path[1];
@@ -428,6 +428,7 @@ namespace StructuraSystems::Client {
                     case DiagramTypes::Include:
                     case DiagramTypes::Frame:
                     case DiagramTypes::Exhibit:
+                    case DiagramTypes::Event:
                     case DiagramTypes::Assert:
                     case DiagramTypes::Assume:
                     case DiagramTypes::Require:
@@ -483,6 +484,8 @@ namespace StructuraSystems::Client {
                     openArrow = false;
                     openHead = false;
                 }
+                if (edge.Directed && !annotation && !openArrow)
+                    openHead = true; // connection-graphical-2: the open head at the target end
                 std::vector<QPointF> drawn = path;
                 drawn.front() = lineStart;
                 drawn.back() = lineEnd;
@@ -504,15 +507,29 @@ namespace StructuraSystems::Client {
                     if (line.length() < 1e-6)
                         continue;
                     const QPointF direction = (next - at) / line.length();
-                    const QPointF normal(-direction.y(), direction.x());
+                    // the role name above a level line, left of an upright one (at both ends the same side), the
+                    // multiplicity on the other side (connection-def-graphical)
+                    QPointF normal(-direction.y(), direction.x());
+                    if (std::abs(normal.y()) > 0.3 ? normal.y() > 0 : normal.x() > 0)
+                        normal = -normal;
                     QFont font = painter->font();
                     font.setPixelSize(11);
                     painter->setFont(font);
-                    const QRectF box = painter->fontMetrics().boundingRect(text).adjusted(-2, -1, 2, 1);
-                    const QPointF center = at + direction * (box.width() / 2 + 10) + normal * 10;
                     painter->setPen(QPen(color));
-                    painter->drawText(QRectF(center.x() - box.width() / 2, center.y() - box.height() / 2, box.width(),
-                                             box.height()), Qt::AlignCenter, text);
+                    // "rolename\nmultiplicity": the role name on one side of the line, the multiplicity on the other
+                    // (connection-graphical, connection-def-graphical)
+                    const QStringList parts = text.split(QLatin1Char('\n'));
+                    for (int part = 0; part < parts.size() && part < 2; ++part) {
+                        if (parts.at(part).isEmpty())
+                            continue;
+                        const QRectF box = painter->fontMetrics().boundingRect(parts.at(part)).adjusted(-2, -1, 2, 1);
+                        // along the line by half the text, beside it by half its extent across the line
+                        const qreal across = std::abs(normal.x()) * box.width() / 2 + std::abs(normal.y()) * box.height() / 2 + 4;
+                        const qreal along = std::abs(direction.x()) * box.width() / 2 + std::abs(direction.y()) * box.height() / 2 + 6;
+                        const QPointF center = at + direction * along + normal * (part == 0 ? across : -across);
+                        painter->drawText(QRectF(center.x() - box.width() / 2, center.y() - box.height() / 2, box.width(),
+                                                 box.height()), Qt::AlignCenter, parts.at(part));
+                    }
                     painter->setPen(QPen(color, edge.Selected ? 2.2 : 1.4));
                 }
                 if (annotation) {
@@ -617,6 +634,47 @@ namespace StructuraSystems::Client {
                                           : QRectF(middle.x() - box.width() / 2,
                                                    side > 0 ? middle.y() - box.height() - 8 : middle.y() + 8,
                                                    box.width(), box.height());
+                    if (edge.Junction == 1 && !edge.Group.isEmpty()) {
+                        // n-ary connection (cdot-label): beside the dot, where none of its lines runs
+                        const QPointF dot = path.back();
+                        std::vector<std::vector<QPointF>> lines;
+                        for (const auto &other: Edges->edges())
+                            if (other.Group == edge.Group)
+                                lines.push_back(EdgeRouting::routeOf(*Nodes, Edges->edges(), other));
+                        const auto crosses = [&](const QRectF &rect) {
+                            const QLineF sides[] = {QLineF(rect.topLeft(), rect.topRight()), QLineF(rect.topRight(), rect.bottomRight()),
+                                                    QLineF(rect.bottomRight(), rect.bottomLeft()), QLineF(rect.bottomLeft(), rect.topLeft())};
+                            for (const auto &line: lines)
+                                for (std::size_t i = 1; i < line.size(); ++i) {
+                                    const QLineF segment(line[i - 1], line[i]);
+                                    if (rect.contains(segment.p1()) || rect.contains(segment.p2()))
+                                        return true;
+                                    for (const auto &rectSide: sides)
+                                        if (segment.intersects(rectSide, nullptr) == QLineF::BoundedIntersection)
+                                            return true;
+                                }
+                            return std::any_of(placedLabels.begin(), placedLabels.end(),
+                                               [&](const QRectF &other) { return other.intersects(rect); });
+                        };
+                        const qreal w = box.width();
+                        const qreal h = box.height();
+                        const QRectF candidates[] = {
+                                QRectF(dot.x() + 8, dot.y() - h / 2, w, h),      // right of the dot (as in table 11)
+                                QRectF(dot.x() + 8, dot.y() - h - 4, w, h),      // above right
+                                QRectF(dot.x() + 8, dot.y() + 4, w, h),          // below right
+                                QRectF(dot.x() - 8 - w, dot.y() - h / 2, w, h),  // left
+                                QRectF(dot.x() - 8 - w, dot.y() - h - 4, w, h),
+                                QRectF(dot.x() - 8 - w, dot.y() + 4, w, h),
+                                QRectF(dot.x() - w / 2, dot.y() - h - 8, w, h),  // above
+                                QRectF(dot.x() - w / 2, dot.y() + 8, w, h)};     // below
+                        placed = candidates[0];
+                        for (const auto &candidate: candidates) {
+                            if (!crosses(candidate)) {
+                                placed = candidate;
+                                break;
+                            }
+                        }
+                    }
                     // not on top of another label: moved along the line until it is free
                     for (int attempt = 1; attempt < 8; ++attempt) {
                         const bool taken = std::any_of(placedLabels.begin(), placedLabels.end(),

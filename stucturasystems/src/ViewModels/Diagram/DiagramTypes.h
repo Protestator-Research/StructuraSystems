@@ -97,7 +97,8 @@ namespace StructuraSystems::Client::DiagramTypes {
         ToolDocumentation,         ///< "doc /* ... */" of the element it is dropped onto
         ToolRepresentation,        ///< "rep rep1 language "text" /* ... */" of the element it is dropped onto
         ToolDocumentationInside,   ///< "doc /* ... */" of the part / definition it is dropped onto, shown in its box
-        ToolEnumValue              ///< "enum red;", "enum = 60 [mm];" in the enum def it is dropped onto (8.2.2.8)
+        ToolEnumValue,             ///< "enum red;", "enum = 60 [mm];" in the enum def it is dropped onto (8.2.2.8)
+        ToolConnectionUsage        ///< "connection c : C { end part e1 ::> a; ... }": a box, arrows to parts add its ends
     };
     Q_ENUM_NS(Tool)
 
@@ -136,7 +137,8 @@ namespace StructuraSystems::Client::DiagramTypes {
         Expose,     ///< «expose» (*, **): view -> exposed element, dashed, open head
         ReferenceSubsetting, ///< "references", "::>": a hollow triangle with four dots
         Membership, ///< a package and a package it owns, drawn beside it: a circle with a cross at the owner (table 3)
-        AliasMembership ///< a package and the element an alias of it names: a circle at the package, the alias name (table 3)
+        AliasMembership, ///< a package and the element an alias of it names: a circle at the package, the alias name (table 3)
+        Event       ///< «event»: eventer -> the occurrence it has as event ("event e;", event-edge), solid line, open head
     };
     Q_ENUM_NS(EdgeKind)
 

@@ -119,9 +119,10 @@ TEST_CASE("Rules: messages, allocations and dependencies") {
     CHECK(RelationshipRules::canRelate(model, RelationshipKind::Dependency, interaction, engine));
     model.addRelationship(RelationshipKind::Dependency, interaction, engine);
     CHECK(!RelationshipRules::canRelate(model, RelationshipKind::Dependency, interaction, engine)); // duplicate
-    // events live in parts, items, ports, actions and occurrences
+    // events live in parts, items, ports, actions and occurrences, and on package level as the target of an
+    // event-edge ("event occurrence event1;", table 7)
     CHECK(RelationshipRules::canOwn(model, engine, ElementKind::EventOccurrence));
-    CHECK(!RelationshipRules::canOwn(model, RootId, ElementKind::EventOccurrence));
+    CHECK(RelationshipRules::canOwn(model, RootId, ElementKind::EventOccurrence));
     CHECK(!RelationshipRules::canOwn(model, sent, ElementKind::EventOccurrence));
 }
 

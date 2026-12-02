@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
+import QtQuick.Layouts
 import StructuraSystems
 
 // Canvas of the graphical editor: dot grid, nodes (one NodeDelegate per row of controller.nodes) and the
@@ -142,8 +143,9 @@ FocusScope {
             askNotation(id, point)
     }
 
-    function editElement(id) {
-        editDialog.openFor(id)
+    /** context: the node an entry was chosen in ("^port2" in Part2: inherited, to be redefined there). */
+    function editElement(id, context) {
+        editDialog.openFor(id, context !== undefined ? context : "")
     }
 
     function openNodeMenu(id, entryId) {
@@ -201,7 +203,8 @@ FocusScope {
     Keys.enabled: !readOnly
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
-            controller.deleteSelection()
+            impactDialog.ask(qsTr("Delete the selection?"), controller.selectionDeleteImpact(),
+                             () => canvas.controller.deleteSelection())
             event.accepted = true
         } else if (event.key === Qt.Key_Escape) {
             if (controller.arrowMode)
@@ -267,7 +270,10 @@ FocusScope {
                 onPressed: canvas.forceActiveFocus()
                 onDoubleClicked: mouse => {
                     const edge = canvas.controller.edgeAt(mouse.x, mouse.y)
-                    if (edge.length > 0)
+                    const definition = edge.length > 0 ? canvas.controller.edgeDefinition(edge) : ""
+                    if (definition.length > 0)
+                        canvas.editElement(definition) // a connection def drawn as line
+                    else if (edge.length > 0)
                         edgeDialog.openFor(edge)
                 }
                 onClicked: mouse => {
@@ -471,18 +477,34 @@ FocusScope {
         property string entryId
         readonly property string nodeLabel: nodeId.length > 0 ? canvas.controller.kindLabel(nodeId) : ""
         readonly property string entryLabel: entryId.length > 0 ? canvas.controller.kindLabel(entryId) : ""
+        // "^port2": inherited - redefined here instead of edited / deleted where it is declared
+        readonly property bool inheritedEntry: entryId.length > 0 && nodeId.length > 0
+                                               && canvas.controller.isInheritedEntry(nodeId, entryId)
 
         MenuItem {
-            visible: nodeMenu.entryId.length > 0
+            visible: nodeMenu.inheritedEntry
             height: visible ? implicitHeight : 0
-            text: qsTr("Edit %1...").arg(nodeMenu.entryLabel)
-            onTriggered: canvas.editElement(nodeMenu.entryId)
+            text: qsTr("Redefine here (:>>)")
+            onTriggered: {
+                const error = canvas.controller.redefineInherited(nodeMenu.nodeId, nodeMenu.entryId)
+                if (error.length > 0)
+                    canvas.controller.statusMessage(error)
+            }
         }
         MenuItem {
             visible: nodeMenu.entryId.length > 0
             height: visible ? implicitHeight : 0
+            text: nodeMenu.inheritedEntry ? qsTr("Edit %1 where it is declared...").arg(nodeMenu.entryLabel)
+                                          : qsTr("Edit %1...").arg(nodeMenu.entryLabel)
+            onTriggered: canvas.editElement(nodeMenu.entryId, nodeMenu.nodeId)
+        }
+        MenuItem {
+            visible: nodeMenu.entryId.length > 0 && !nodeMenu.inheritedEntry
+            height: visible ? implicitHeight : 0
             text: qsTr("Delete %1").arg(nodeMenu.entryLabel)
-            onTriggered: canvas.controller.deleteElement(nodeMenu.entryId)
+            onTriggered: impactDialog.ask(qsTr("Delete %1?").arg(nodeMenu.entryLabel),
+                                          canvas.controller.deleteImpact(nodeMenu.entryId),
+                                          () => canvas.controller.deleteElement(nodeMenu.entryId))
         }
         MenuSeparator {
             visible: nodeMenu.entryId.length > 0
@@ -493,8 +515,20 @@ FocusScope {
             onTriggered: canvas.editElement(nodeMenu.nodeId)
         }
         MenuItem {
+            // a connection box (its ends listed) drawn as line between them instead (table 11)
+            readonly property bool box: nodeMenu.nodeId.length > 0 && canvas.controller.isConnectionBoxNode(nodeMenu.nodeId)
+            readonly property string problem: box ? canvas.controller.connectionLineProblem(nodeMenu.nodeId) : ""
+            visible: box
+            height: visible ? implicitHeight : 0
+            enabled: problem.length === 0
+            text: problem.length === 0 ? qsTr("Show as line") : qsTr("Show as line (%1)").arg(problem)
+            onTriggered: canvas.controller.showConnectionAsLine(nodeMenu.nodeId)
+        }
+        MenuItem {
             text: qsTr("Delete %1 (with owned elements)").arg(nodeMenu.nodeLabel)
-            onTriggered: canvas.controller.deleteElement(nodeMenu.nodeId)
+            onTriggered: impactDialog.ask(qsTr("Delete %1 with its owned elements?").arg(nodeMenu.nodeLabel),
+                                          canvas.controller.deleteImpact(nodeMenu.nodeId),
+                                          () => canvas.controller.deleteElement(nodeMenu.nodeId))
         }
         MenuItem {
             // where the specification draws it in more than one way: how this one is drawn
@@ -528,8 +562,25 @@ FocusScope {
             onTriggered: canvas.openNotationMenu([subject])
         }
         MenuItem {
-            text: qsTr("Delete relationship")
-            onTriggered: canvas.controller.deleteEdge(edgeMenu.edgeKey)
+            // "connection c : C connect a to b;" drawn as box with its ends instead (table 11)
+            visible: edgeMenu.edgeKey.length > 0 && canvas.controller.canShowConnectionAsBox(edgeMenu.edgeKey)
+            height: visible ? implicitHeight : 0
+            text: qsTr("Show as connection box")
+            onTriggered: canvas.controller.showConnectionAsBox(edgeMenu.edgeKey)
+        }
+        MenuItem {
+            // a connection def drawn as line (table 11): the definition is edited here
+            readonly property string definition: edgeMenu.edgeKey.length > 0 ? canvas.controller.edgeDefinition(edgeMenu.edgeKey) : ""
+            visible: definition.length > 0
+            height: visible ? implicitHeight : 0
+            text: qsTr("Edit %1...").arg(definition.length > 0 ? canvas.controller.elementName(definition) : "")
+            onTriggered: canvas.editElement(definition)
+        }
+        MenuItem {
+            text: edgeMenu.edgeKey.length > 0 && canvas.controller.edgeDefinition(edgeMenu.edgeKey).length > 0
+                  ? qsTr("Delete definition") : qsTr("Delete relationship")
+            onTriggered: impactDialog.ask(qsTr("Delete the relationship?"), canvas.controller.edgeDeleteImpact(edgeMenu.edgeKey),
+                                          () => canvas.controller.deleteEdge(edgeMenu.edgeKey))
         }
     }
 
@@ -605,6 +656,10 @@ FocusScope {
         id: edgeKindMenu
         objectName: "edgeKindMenu"
         controller: canvas.controller
+        create: (kind, source, target) => impactDialog.ask(
+                    qsTr("Draw the %1?").arg(canvas.controller.edgeKindName(kind)),
+                    canvas.controller.edgeImpact(kind, source, target),
+                    () => canvas.controller.createEdge(kind, source, target))
         onAnnotationChosen: (source, target) => {
             annotationMenu.source = source
             annotationMenu.target = target
@@ -641,6 +696,66 @@ FocusScope {
         id: edgeDialog
         objectName: "edgeEditDialog"
         controller: canvas.controller
+    }
+
+    // asked only when a change also changes, removes or breaks other things than the one acted on
+    Dialog {
+        id: impactDialog
+        objectName: "impactDialog"
+
+        property string question
+        property var items: []
+        property var action: null
+
+        /** Runs the action at once if it changes nothing else (items empty), else asks first. */
+        function ask(question, items, action) {
+            if (items === undefined || items.length === 0) {
+                action()
+                return
+            }
+            impactDialog.question = question
+            impactDialog.items = items
+            impactDialog.action = action
+            open()
+        }
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: 540
+        title: qsTr("This also changes other elements")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onAccepted: {
+            const run = impactDialog.action
+            impactDialog.action = null
+            if (run)
+                run()
+        }
+        onRejected: impactDialog.action = null
+
+        ColumnLayout {
+            width: parent.width
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                text: impactDialog.question
+                font.bold: true
+                wrapMode: Text.Wrap
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(contentHeight, 300)
+                clip: true
+                model: impactDialog.items
+                spacing: 4
+                delegate: Label {
+                    required property var modelData
+                    width: ListView.view.width
+                    text: "\u2022 " + modelData
+                    wrapMode: Text.Wrap
+                }
+            }
+        }
     }
 
     ElementEditDialog {

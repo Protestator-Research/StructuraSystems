@@ -1067,12 +1067,8 @@ action def UpdateSensors {
     SemanticModel model;
     const auto report = SysMLTextImporter::importText(text, model);
     CHECK(report.lossless());
-    // the flow between the parameters is a relationship now (drawn): written after the actions of its body
+    // the flow between the parameters is a relationship now (drawn): written where it stood
     std::string expected = text;
-    const std::string flow = "        flow from focus.image to shoot.image;\n";
-    expected.erase(expected.find(flow), flow.size());
-    const std::string afterSend = "        then send new Show(shoot.picture) via displayPort;\n";
-    expected.insert(expected.find(afterSend) + afterSend.size(), flow);
     CHECK_EQ(SysMLCodeGenerator().generate(model), expected);
     CHECK(std::any_of(model.relationships().begin(), model.relationships().end(),
                       [](const Relationship &relationship) { return relationship.Kind == RelationshipKind::Flow; }));
@@ -1488,8 +1484,8 @@ TEST_CASE("Importer: bindings between attributes and parameters") {
     CHECK(report.lossless());
     CHECK_EQ(report.ImportedRelationships, std::size_t(3));
     const std::string generated = SysMLCodeGenerator().generate(model);
-    // the unresolved binding is kept as text (written before the relationships)
-    CHECK(generated.find("    bind unknown = force;\n    bind p.f = force;\n    bind p.v = speed;\n    bind power = p.f;\n}")
+    // all where they were written (the unresolved binding is kept as text)
+    CHECK(generated.find("    bind p.f = force;\n    bind p.v = speed;\n    bind power = p.f;\n    bind unknown = force;\n}")
           != std::string::npos);
     CHECK_EQ(roundTrip(generated), generated);
 }
@@ -2204,5 +2200,81 @@ TEST_CASE("Import: enumerated values without the keyword enum, with and without 
     for (const ElementId value: model.children(definition))
         CHECK(model.element(value).kind() == ElementKind::EnumerationLiteral);
     CHECK_EQ(model.element(model.children(definition).at(1)).value(), std::string("1500 [kg]"));
+    CHECK_EQ(SysMLCodeGenerator().generate(model), text);
+}
+
+TEST_CASE("Import: individual def and individual usage without kind keyword are occurrences (7.9.4)") {
+    const std::string text = "occurrence def OccurrenceDef1;\n"
+                             "individual def 'OccurrenceDef1-1' :> OccurrenceDef1;\n"
+                             "occurrence occurrence1 : OccurrenceDef1;\n"
+                             "individual 'occurrence1-1' : 'OccurrenceDef1-1' :> occurrence1;\n";
+    SemanticModel model;
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    const auto &roots = model.children(RootId);
+    CHECK_EQ(roots.size(), std::size_t(4));
+    CHECK(model.element(roots.at(1)).kind() == ElementKind::OccurrenceDefinition);
+    CHECK(model.element(roots.at(3)).kind() == ElementKind::OccurrenceUsage);
+    CHECK_EQ(roundTrip(text), text);
+}
+
+TEST_CASE("Import: 'event event1;' in a part is an event-edge to the event occurrence declared elsewhere (8.2.3.9)") {
+    const std::string text = "event occurrence event1;\n"
+                             "part part1 {\n"
+                             "    event event1;\n"
+                             "}\n";
+    SemanticModel model;
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    const auto &roots = model.children(RootId);
+    CHECK_EQ(roots.size(), std::size_t(2));
+    CHECK(model.element(roots.at(0)).kind() == ElementKind::EventOccurrence);
+    CHECK_EQ(model.relationships().size(), std::size_t(1));
+    if (!model.relationships().empty()) {
+        CHECK(model.relationships().front().Kind == RelationshipKind::Event);
+        CHECK_EQ(model.relationships().front().Source, roots.at(1));
+        CHECK_EQ(model.relationships().front().Target, roots.at(0));
+    }
+    CHECK_EQ(SysMLCodeGenerator().generate(model), text);
+}
+
+TEST_CASE("Import: a nearer part hides an outer one of the same name in a connection end (part3.p4 in part4)") {
+    const std::string text = "port def P;\n"
+                             "part def Part3 {\n"
+                             "    port p4 : P;\n"
+                             "}\n"
+                             "part part3 {\n"
+                             "    port p4 : P;\n"
+                             "}\n"
+                             "part part4 {\n"
+                             "    port p3 : P;\n"
+                             "    part part3 : Part3;\n"
+                             "    connect p3 to part3.p4;\n"
+                             "}\n";
+    SemanticModel model;
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    CHECK_EQ(model.relationships().size(), std::size_t(1));
+    if (!model.relationships().empty()) {
+        const auto &connection = model.relationships().front();
+        // the end is part4's part3 with the inherited port p4, not the outer part3
+        CHECK_EQ(model.element(connection.Target).name(), std::string("part3"));
+        CHECK_EQ(model.element(model.element(connection.Target).owner()).name(), std::string("part4"));
+    }
+    CHECK_EQ(SysMLCodeGenerator().generate(model), text);
+}
+
+TEST_CASE("Import: 'then perform action action3;' in a part is a succession between the performed actions (table 9)") {
+    const std::string text = "part def PartDef2;\n"
+                             "part part2 : PartDef2 {\n"
+                             "    perform action action2;\n"
+                             "    then perform action action3;\n"
+                             "}\n";
+    SemanticModel model;
+    CHECK(SysMLTextImporter::importText(text, model).lossless());
+    const ElementId part = model.children(RootId).at(1);
+    CHECK_EQ(model.children(part).size(), std::size_t(2));
+    for (const ElementId child: model.children(part))
+        CHECK(model.element(child).kind() == ElementKind::ActionPerformance);
+    CHECK_EQ(model.relationships().size(), std::size_t(1));
+    if (!model.relationships().empty())
+        CHECK(model.relationships().front().Kind == RelationshipKind::Succession);
     CHECK_EQ(SysMLCodeGenerator().generate(model), text);
 }

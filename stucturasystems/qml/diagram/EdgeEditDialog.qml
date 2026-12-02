@@ -12,6 +12,8 @@ Dialog {
     property DiagramController controller
     property string edgeKey
     property var details: ({})
+    /** A connection: its ends listed one per row (more to add, "connect (a, b, c, ...)"). */
+    readonly property bool connectionEnds: details.firstEnds !== undefined
 
     function openFor(key) {
         edgeKey = key
@@ -27,6 +29,10 @@ Dialog {
         definitionField.text = details.definition !== undefined ? details.definition : ""
         moreSourcesField.text = details.moreSources !== undefined ? details.moreSources : ""
         moreTargetsField.text = details.moreTargets !== undefined ? details.moreTargets : ""
+        extraEndModel.clear()
+        if (details.extraEnds !== undefined)
+            for (const end of details.extraEnds)
+                extraEndModel.append({ endTarget: end })
         sourceMultiplicityField.text = details.sourceMultiplicity !== undefined ? details.sourceMultiplicity : ""
         targetMultiplicityField.text = details.targetMultiplicity !== undefined ? details.targetMultiplicity : ""
         errorLabel.text = ""
@@ -40,7 +46,16 @@ Dialog {
                                                        effect: effectField.text, sequenced: sequencedBox.checked,
                                                        definition: definitionField.text })
         if (error.length === 0 && details.hasEnds === true) {
-            const values = { name: nameField.text, typeName: typeField.text, moreTargets: moreTargetsField.text }
+            let further = moreTargetsField.text
+            if (dialog.connectionEnds) {
+                // the further ends of a connection: one per row
+                let names = []
+                for (let i = 0; i < extraEndModel.count; ++i)
+                    if (extraEndModel.get(i).endTarget.trim().length > 0)
+                        names.push(extraEndModel.get(i).endTarget.trim())
+                further = names.join(", ")
+            }
+            const values = { name: nameField.text, typeName: typeField.text, moreTargets: further }
             if (details.hasClients === true)
                 values.moreSources = moreSourcesField.text
             const more = controller.updateEdge(edgeKey, values)
@@ -175,13 +190,77 @@ Dialog {
         }
         Label {
             visible: dialog.details.hasEnds === true
-            text: dialog.details.hasClients === true ? qsTr("More suppliers") : qsTr("More ends")
+            Layout.alignment: dialog.connectionEnds ? Qt.AlignTop : Qt.AlignVCenter
+            Layout.topMargin: dialog.connectionEnds ? 4 : 0
+            text: dialog.details.hasClients === true ? qsTr("More suppliers") : dialog.connectionEnds ? qsTr("Ends") : qsTr("More ends")
             color: Theme.textSecondary
+        }
+        // a connection: the ends one per row, the first two as drawn, more to choose
+        ColumnLayout {
+            visible: dialog.connectionEnds
+            Layout.fillWidth: true
+            spacing: 4
+
+            Repeater {
+                model: dialog.details.firstEnds !== undefined ? dialog.details.firstEnds : []
+                Label {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 4
+                    text: modelData
+                }
+            }
+            ListModel {
+                id: extraEndModel
+            }
+            Repeater {
+                model: extraEndModel
+                RowLayout {
+                    id: extraRow
+
+                    required property int index
+                    required property string endTarget
+
+                    Layout.fillWidth: true
+                    spacing: 4
+                    ComboBox {
+                        property bool ready: false
+
+                        Layout.fillWidth: true
+                        editable: true
+                        model: dialog.details.endCandidates !== undefined ? dialog.details.endCandidates : []
+                        Accessible.name: qsTr("Further end")
+                        Component.onCompleted: {
+                            currentIndex = find(extraRow.endTarget)
+                            editText = extraRow.endTarget
+                            ready = true
+                        }
+                        onEditTextChanged: if (ready && editText !== extraRow.endTarget) extraEndModel.setProperty(extraRow.index, "endTarget", editText)
+                    }
+                    ToolButton {
+                        text: "\u2715"
+                        Accessible.name: qsTr("Remove end")
+                        onClicked: extraEndModel.remove(extraRow.index)
+                    }
+                }
+            }
+            Button {
+                objectName: "addEdgeEndButton"
+                text: qsTr("Add end")
+                onClicked: {
+                    const candidates = dialog.details.endCandidates !== undefined ? dialog.details.endCandidates : []
+                    let taken = {}
+                    for (let i = 0; i < extraEndModel.count; ++i)
+                        taken[extraEndModel.get(i).endTarget] = true
+                    const free = candidates.filter(name => !taken[name])
+                    extraEndModel.append({ endTarget: free.length > 0 ? free[0] : "" })
+                }
+            }
         }
         TextField {
             id: moreTargetsField
             objectName: "moreEndsField"
-            visible: dialog.details.hasEnds === true
+            visible: dialog.details.hasEnds === true && !dialog.connectionEnds
             Layout.fillWidth: true
             placeholderText: qsTr("optional: names, separated by commas")
             onAccepted: dialog.apply()
