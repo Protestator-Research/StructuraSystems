@@ -2,11 +2,14 @@
 // Created by Moritz Herzog on 25.04.24.
 //
 
+#include <QFont>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QCoreApplication>
+#include <QDebug>
 #include <QUrl>
 
 #include "Models/SettingsMigration.h"
@@ -17,11 +20,34 @@
 #endif
 
 int main(int argc, char *argv[]) {
-    // Must be set before the application object exists, otherwise Qt Quick Controls ignores it.
-    if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_MATERIAL_VARIANT"))
-        qputenv("QT_QUICK_CONTROLS_MATERIAL_VARIANT", "Dense");
-
+#ifdef Q_OS_LINUX
+    // Native file and folder dialogs on Linux: the bundled Qt has neither the GTK nor the KDE platform theme, only the
+    // xdg-desktop-portal one. Without a running portal it hands out no dialog and QtQuick.Dialogs falls back to its Qt
+    // Quick dialog. "-platformtheme <name>" on the command line still wins; an environment value is overridden on
+    // purpose, as the bundled Qt could not load other themes anyway. The previous value is restored below so that
+    // programs started from the app (e.g. the browser) do not inherit it.
+    const bool hadPlatformTheme = qEnvironmentVariableIsSet("QT_QPA_PLATFORMTHEME");
+    const QByteArray previousPlatformTheme = qgetenv("QT_QPA_PLATFORMTHEME");
+    qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+#endif
     QGuiApplication app(argc, argv);
+#ifdef Q_OS_LINUX
+    if (hadPlatformTheme)
+        qputenv("QT_QPA_PLATFORMTHEME", previousPlatformTheme);
+    else
+        qunsetenv("QT_QPA_PLATFORMTHEME");
+#endif
+
+    // Roboto has to be registered before the Material style is loaded (it checks for the family when the module is
+    // imported), so before the engine loads any QML.
+    for (const char *file : {"Roboto-Regular.ttf", "Roboto-Medium.ttf", "Roboto-Bold.ttf", "Roboto-Italic.ttf"}) {
+        if (QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/") + QLatin1String(file)) == -1)
+            qWarning() << "Could not load the bundled font" << file;
+    }
+    // Plain Text and TextEdit items use the application font, the Controls the theme font (also Roboto).
+    QFont appFont = app.font();
+    appFont.setFamily(QStringLiteral("Roboto"));
+    app.setFont(appFont);
 
     QCoreApplication::setApplicationName("Structura Systems");
     QCoreApplication::setApplicationVersion(QStringLiteral(STRUCTURA_VERSION_STRING));

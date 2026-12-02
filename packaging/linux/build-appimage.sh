@@ -28,7 +28,7 @@ done
 
 icon="$tree/share/icons/hicolor/256x256/apps/structurasystems.png"
 if [ ! -f "$icon" ]; then
-    echo "error: $icon not found: the application icons were not generated at configure time (Python with Pillow and the icon submodule are needed, see README), appimagetool needs an icon." >&2
+    echo "error: $icon not found: the application icons were not generated at configure time (Python with Pillow is needed, see README), appimagetool needs an icon." >&2
     exit 1
 fi
 

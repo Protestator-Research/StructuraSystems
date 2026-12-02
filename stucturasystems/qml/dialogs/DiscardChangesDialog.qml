@@ -1,10 +1,9 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import StructuraSystems
 
 // Asks for confirmation before the content of a document with unsaved changes is replaced (branch switch, commit checkout).
-Dialog {
+AppDialog {
     id: dialog
 
     property string message
@@ -20,19 +19,14 @@ Dialog {
         open()
     }
 
-    parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
-    modal: true
     footer: DialogFooter {
-        Button {
+        TextButton {
             text: qsTr("Cancel")
-            flat: true
             onClicked: dialog.reject()
         }
-        Button {
+        TextButton {
             text: dialog.confirmText
-            highlighted: true
-            Material.accent: Theme.dangerFill
+            destructive: true
             onClicked: dialog.accept()
         }
     }
@@ -45,6 +39,8 @@ Dialog {
             id: label
             width: parent.width
             wrapMode: Text.Wrap
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodyMedium
             text: dialog.message
         }
     }

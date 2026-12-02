@@ -30,7 +30,7 @@ namespace StructuraSystems::Client {
         static inline const std::string ACCOUNT_PREFIX = "StructuraSystems/";
 
         CredentialStore() = default;
-        ~CredentialStore() = default;
+        virtual ~CredentialStore() = default;
 
         /**
          * Builds the account key "StructuraSystems/username@serverPath". '%' and '@' in the username are
@@ -39,16 +39,16 @@ namespace StructuraSystems::Client {
         static std::string accountKey(const std::string &username, const std::string &serverPath);
 
         /** Reads the password of the given account. See ReadStatus for the possible outcomes. */
-        ReadResult readPassword(const std::string &account);
+        virtual ReadResult readPassword(const std::string &account);
 
         /** Stores the password. @return true on success. */
-        bool writePassword(const std::string &account, const std::string &password);
+        virtual bool writePassword(const std::string &account, const std::string &password);
 
         /** Removes the entry. A missing entry counts as success. @return true on success. */
-        bool deletePassword(const std::string &account);
+        virtual bool deletePassword(const std::string &account);
 
         /** false if the last operation failed because the keychain is not usable (e.g. no Secret Service running). */
-        [[nodiscard]] bool isAvailable() const;
+        [[nodiscard]] virtual bool isAvailable() const;
 
         /** Error message of the last failed operation, empty if it succeeded. */
         [[nodiscard]] const std::string &lastError() const;

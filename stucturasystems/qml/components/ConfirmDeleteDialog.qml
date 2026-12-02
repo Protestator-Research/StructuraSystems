@@ -1,12 +1,11 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
-// Confirmation for deleting a project (and, with openForUsage, for removing a project usage). A local project is moved to the recycle bin, an online project is deleted on
+// Confirmation for deleting a project (and, with openForUsage / openForRemote, for removing a project usage or a remote). A local project is moved to the recycle bin, an online project is deleted on
 // the server for good: the user has to type its name first.
-Dialog {
+AppDialog {
     id: dialog
 
     /** True for a project on the server, false for a local project file. */
@@ -43,42 +42,47 @@ Dialog {
         open()
     }
 
+    /** Asks before a remote is removed; confirmed reports (-1, id of the remote). */
+    function openForRemote(remoteId, remoteName) {
+        customTitle = qsTr("Remove remote?")
+        customMessage = qsTr("Remove the remote \"%1\"? Its stored password is deleted from the keychain. Projects on the server are not affected.")
+                .arg(remoteName)
+        confirmText = qsTr("Remove")
+        sourceRow = -1
+        projectName = remoteId
+        nameField.text = ""
+        open()
+    }
+
     readonly property bool _canDelete: !online || nameField.text === projectName
 
-    parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
-    modal: true
     width: 420
     title: customTitle.length > 0 ? customTitle : (online ? qsTr("Delete online project?") : qsTr("Delete project?"))
     onOpened: if (online) nameField.forceActiveFocus()
     onAccepted: confirmed(sourceRow, projectName)
 
     footer: DialogFooter {
-        Button {
+        TextButton {
             text: qsTr("Cancel")
-            flat: true
             onClicked: dialog.reject()
         }
-        Button {
+        TextButton {
             text: dialog.confirmText.length > 0 ? dialog.confirmText : qsTr("Delete")
-            highlighted: true
             enabled: dialog._canDelete
-            Material.accent: Theme.dangerFill
-            icon.source: Theme.iconTrash
-            icon.color: "transparent"
-            icon.width: 18
-            icon.height: 18
+            destructive: true
             onClicked: dialog.accept()
         }
     }
 
     ColumnLayout {
         width: dialog.availableWidth
-        spacing: 12
+        spacing: Theme.spacingM
 
         Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodyMedium
             text: dialog.customMessage.length > 0 ? dialog.customMessage : dialog.online
                   ? qsTr("Are you sure you want to delete the project \"%1\"? It is permanently deleted on the server for all users and cannot be undone. The open document will be closed.").arg(dialog.projectName)
                   : qsTr("Are you sure you want to delete the project? The file \"%1\" will be moved to the recycle bin and the open document will be closed. Unsaved changes are lost.").arg(dialog.projectName)
@@ -87,8 +91,10 @@ Dialog {
             Layout.fillWidth: true
             visible: dialog.online
             wrapMode: Text.Wrap
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodyMedium
             text: qsTr("Type the project name to confirm:")
-            color: Theme.textSecondary
+            color: Theme.textOnSurfaceVariant
         }
         TextField {
             id: nameField
@@ -97,6 +103,8 @@ Dialog {
             visible: dialog.online
             placeholderText: dialog.projectName
             selectByMouse: true
+            selectionColor: Theme.primary
+            selectedTextColor: Theme.textOnPrimary
             Accessible.name: qsTr("Project name")
             onAccepted: if (dialog._canDelete) dialog.accept()
         }

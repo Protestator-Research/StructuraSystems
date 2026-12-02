@@ -1,10 +1,9 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import StructuraSystems
 
 // Asks for confirmation before a document with unsaved changes is closed.
-Dialog {
+AppDialog {
     id: dialog
 
     property int documentIndex: -1
@@ -16,20 +15,15 @@ Dialog {
         open()
     }
 
-    parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
-    modal: true
     title: qsTr("Close without saving?")
     footer: DialogFooter {
-        Button {
+        TextButton {
             text: qsTr("Cancel")
-            flat: true
             onClicked: dialog.reject()
         }
-        Button {
+        TextButton {
             text: qsTr("Close without saving")
-            highlighted: true
-            Material.accent: Theme.dangerFill
+            destructive: true
             onClicked: dialog.discard()
         }
     }
@@ -42,6 +36,8 @@ Dialog {
             id: message
             width: parent.width
             wrapMode: Text.Wrap
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodyMedium
             text: qsTr("\"%1\" has changes that were not saved. They will be lost if you close it.").arg(dialog.documentTitle)
         }
     }

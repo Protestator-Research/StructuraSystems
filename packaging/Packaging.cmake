@@ -168,6 +168,14 @@ if(qtkeychain_SOURCE_DIR AND EXISTS "${qtkeychain_SOURCE_DIR}/COPYING")
     install(FILES "${qtkeychain_SOURCE_DIR}/COPYING" DESTINATION "${STRUCTURA_LICENSE_DIR}/third-party/qtkeychain")
 endif()
 
+# Roboto (SIL Open Font License 1.1) is compiled into the executable.
+install(FILES "${CMAKE_SOURCE_DIR}/stucturasystems/fonts/OFL.txt"
+        DESTINATION "${STRUCTURA_LICENSE_DIR}/third-party/roboto")
+
+# The Material Symbols (Apache License 2.0) are compiled into the executable.
+install(FILES "${CMAKE_SOURCE_DIR}/stucturasystems/icons/symbols/LICENSE"
+        DESTINATION "${STRUCTURA_LICENSE_DIR}/third-party/material-symbols")
+
 if(APPLE)
     if(STRUCTURA_HAVE_ICONS)
         install(FILES "${STRUCTURA_ICON_DIR}/StructuraSystems.icns" DESTINATION "${STRUCTURA_APP}/Contents/Resources")
@@ -259,6 +267,8 @@ else()
     set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS OFF)
     set(CPACK_DEBIAN_PACKAGE_DEPENDS
         "libc6, libstdc++6, libgcc-s1, libgl1, libegl1, libx11-6, libx11-xcb1, libxcb1, libxcb-cursor0, libxcb-glx0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-sync1, libxcb-xfixes0, libxcb-xinerama0, libxcb-xinput0, libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0, libfontconfig1, libfreetype6, libdbus-1-3, libsecret-1-0")
+    # Native file dialogs through the portal; only recommended, the app falls back to its built-in dialog.
+    set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "xdg-desktop-portal")
     file(COPY "${STRUCTURA_PACKAGING_DIR}/linux/postinst" "${STRUCTURA_PACKAGING_DIR}/linux/prerm"
         DESTINATION "${CMAKE_BINARY_DIR}/debian-control"
         FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)

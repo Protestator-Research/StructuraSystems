@@ -1,19 +1,20 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
 // Application name, version, organisation, license and icon credit.
-Dialog {
+AppDialog {
     id: dialog
 
     component LinkLabel: Label {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
+        lineHeightMode: Text.FixedHeight
+        lineHeight: Theme.lineHeightBodyMedium
         textFormat: Text.StyledText
-        linkColor: Theme.dark ? "#7fd1ff" : "#0b5c8c"
-        color: Theme.textPrimary
+        linkColor: Theme.primary
+        color: Theme.textOnSurface
         onLinkActivated: link => Qt.openUrlExternally(link)
 
         HoverHandler {
@@ -21,29 +22,27 @@ Dialog {
         }
     }
 
-    parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
-    modal: true
     title: qsTr("About")
     width: 460
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 16
+        spacing: Theme.spacingL
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 16
+            spacing: Theme.spacingL
 
             Rectangle {
                 implicitWidth: 64
                 implicitHeight: 64
-                radius: 16
-                color: Theme.indicator
+                radius: Theme.shapeLarge
+                color: Theme.secondaryContainer
 
                 Icon {
                     anchors.centerIn: parent
-                    size: 40
+                    size: Theme.iconSizeLarge
+                    color: Theme.textOnSecondaryContainer
                     source: Theme.iconTwin
                 }
             }
@@ -52,13 +51,12 @@ Dialog {
 
                 Label {
                     text: Qt.application.name
-                    font.pixelSize: 22
-                    font.weight: Font.Medium
-                    color: Theme.textPrimary
+                    font: Theme.typeTitleLarge
+                    color: Theme.textOnSurface
                 }
                 Label {
                     text: qsTr("Version %1").arg(Qt.application.version)
-                    color: Theme.textSecondary
+                    color: Theme.textOnSurfaceVariant
                 }
             }
         }
@@ -66,26 +64,28 @@ Dialog {
         Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            color: Theme.textSecondary
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodyMedium
+            color: Theme.textOnSurfaceVariant
             text: qsTr("A test platform for the SysML v2 library and for developing digital twins.")
         }
 
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: Theme.outline
+            color: Theme.outlineVariant
         }
 
         GridLayout {
             Layout.fillWidth: true
             columns: 2
-            columnSpacing: 16
-            rowSpacing: 8
+            columnSpacing: Theme.spacingL
+            rowSpacing: Theme.spacingS
 
             Label {
                 Layout.alignment: Qt.AlignTop
                 text: qsTr("Developed by")
-                color: Theme.textSecondary
+                color: Theme.textOnSurfaceVariant
             }
             LinkLabel {
                 text: qsTr("Protestator-Research<br>"
@@ -96,7 +96,7 @@ Dialog {
             Label {
                 Layout.alignment: Qt.AlignTop
                 text: qsTr("License")
-                color: Theme.textSecondary
+                color: Theme.textOnSurfaceVariant
             }
             LinkLabel {
                 text: qsTr("GNU General Public License v3 "
@@ -106,19 +106,28 @@ Dialog {
             Label {
                 Layout.alignment: Qt.AlignTop
                 text: qsTr("Icons")
-                color: Theme.textSecondary
+                color: Theme.textOnSurfaceVariant
             }
             LinkLabel {
-                text: qsTr("Icons by <a href=\"https://www.flaticon.com/de/autoren/flatart-icons\">flatart_icons</a> "
-                           + "from flaticon.com")
+                text: qsTr("<a href=\"https://fonts.google.com/icons\">Material Symbols</a> by Google, "
+                           + "Apache License 2.0")
+            }
+
+            Label {
+                Layout.alignment: Qt.AlignTop
+                text: qsTr("Font")
+                color: Theme.textOnSurfaceVariant
+            }
+            LinkLabel {
+                text: qsTr("<a href=\"https://fonts.google.com/specimen/Roboto\">Roboto</a>, "
+                           + "SIL Open Font License 1.1")
             }
         }
     }
 
     footer: DialogFooter {
-        Button {
+        TextButton {
             text: qsTr("Close")
-            highlighted: true
             onClicked: dialog.close()
         }
     }

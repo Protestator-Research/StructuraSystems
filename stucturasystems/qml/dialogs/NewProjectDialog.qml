@@ -1,11 +1,10 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
 // Creates a local project or, when connected, a project on the server.
-Dialog {
+AppDialog {
     id: dialog
 
     readonly property bool online: kind.currentIndex === 1
@@ -15,9 +14,6 @@ Dialog {
         open()
     }
 
-    parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
-    modal: true
     title: qsTr("New project")
     width: 460
 
@@ -30,7 +26,7 @@ Dialog {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 12
+        spacing: Theme.spacingM
 
         SegmentedControl {
             id: kind
@@ -42,8 +38,8 @@ Dialog {
             Layout.fillWidth: true
             visible: !AppController.connected
             text: qsTr("Connect to the server to create online projects.")
-            color: Theme.textSecondary
-            font.pixelSize: 12
+            color: Theme.textOnSurfaceVariant
+            font: Theme.typeBodySmall
             horizontalAlignment: Text.AlignHCenter
         }
         TextField {
@@ -51,6 +47,8 @@ Dialog {
             Layout.fillWidth: true
             placeholderText: qsTr("Name")
             selectByMouse: true
+            selectionColor: Theme.primary
+            selectedTextColor: Theme.textOnPrimary
             onAccepted: if (create.enabled) create.clicked()
         }
         TextField {
@@ -58,15 +56,17 @@ Dialog {
             Layout.fillWidth: true
             placeholderText: qsTr("Description (optional)")
             selectByMouse: true
+            selectionColor: Theme.primary
+            selectedTextColor: Theme.textOnPrimary
             onAccepted: if (create.enabled) create.clicked()
         }
         ColumnLayout {
             Layout.fillWidth: true
             visible: dialog.online
-            spacing: 6
+            spacing: Theme.spacingS
             Label {
                 text: qsTr("Visibility")
-                color: Theme.textSecondary
+                color: Theme.textOnSurfaceVariant
             }
             SegmentedControl {
                 id: visibility
@@ -76,20 +76,14 @@ Dialog {
     }
 
     footer: DialogFooter {
-        Button {
+        TextButton {
             text: qsTr("Cancel")
-            flat: true
             onClicked: dialog.reject()
         }
-        Button {
+        TextButton {
             id: create
             text: qsTr("Create")
-            highlighted: true
             enabled: nameField.text.trim().length > 0
-            icon.source: Theme.iconNewProject
-            icon.color: "transparent"
-            icon.width: 18
-            icon.height: 18
             onClicked: dialog.accept()
         }
     }

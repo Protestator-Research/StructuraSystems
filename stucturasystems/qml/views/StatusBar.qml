@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
@@ -12,28 +11,28 @@ Pane {
 
     implicitHeight: 28
     padding: 0
-    leftPadding: 12
-    rightPadding: 12
+    leftPadding: Theme.spacingM
+    rightPadding: Theme.spacingM
     background: Rectangle {
-        color: Theme.rail
+        color: Theme.surfaceContainer
         Rectangle {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
             height: 1
-            color: Theme.outline
+            color: Theme.outlineVariant
         }
     }
 
     contentItem: RowLayout {
-        spacing: 16
+        spacing: Theme.spacingL
 
         Label {
             Layout.fillWidth: true
             text: AppController.statusText
             elide: Text.ElideRight
-            font.pixelSize: 12
-            color: Theme.textSecondary
+            font: Theme.typeBodySmall
+            color: Theme.textOnSurfaceVariant
         }
         ProgressBar {
             Layout.preferredWidth: 120
@@ -45,8 +44,8 @@ Pane {
         Label {
             visible: AppController.libraryWarmUp.loading
             text: AppController.libraryWarmUp.status
-            font.pixelSize: 12
-            color: Theme.textSecondary
+            font: Theme.typeBodySmall
+            color: Theme.textOnSurfaceVariant
         }
         ProgressBar {
             Layout.preferredWidth: 120
@@ -59,23 +58,23 @@ Pane {
         Label {
             visible: bar.elementCount >= 0
             text: bar.elementCount === 1 ? qsTr("1 element") : qsTr("%1 elements").arg(bar.elementCount)
-            font.pixelSize: 12
-            color: Theme.textSecondary
+            font: Theme.typeBodySmall
+            color: Theme.textOnSurfaceVariant
         }
         Row {
-            spacing: 6
+            spacing: Theme.spacingS
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 8
                 height: 8
-                radius: 4
-                color: AppController.connected ? Theme.success : Theme.textSecondary
+                radius: Theme.shapeExtraSmall
+                color: AppController.connected ? Theme.success : Theme.textOnSurfaceVariant
             }
             Label {
                 anchors.verticalCenter: parent.verticalCenter
                 text: AppController.connected ? qsTr("Connected") : qsTr("Offline")
-                font.pixelSize: 12
-                color: Theme.textSecondary
+                font: Theme.typeBodySmall
+                color: Theme.textOnSurfaceVariant
             }
         }
     }

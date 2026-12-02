@@ -311,6 +311,19 @@ namespace StructuraSystems::Client {
         return IsLocalFile;
     }
 
+    bool DocumentModel::readOnly() const {
+        return ReadOnly;
+    }
+
+    void DocumentModel::setReadOnly(bool readOnly) {
+        ReadOnly = readOnly;
+        if (ReadOnly) {
+            IsLocalFile = false;
+            IsOnline = false;
+            Modified = false;
+        }
+    }
+
     int DocumentModel::count() const {
         return int(Rows.size());
     }
@@ -333,6 +346,14 @@ namespace StructuraSystems::Client {
 
     bool DocumentModel::detached() const {
         return Detached;
+    }
+
+    QString DocumentModel::serverKey() const {
+        return ServerKey;
+    }
+
+    void DocumentModel::setServerKey(const QString &serverKey) {
+        ServerKey = serverKey;
     }
 
     void DocumentModel::setBranch(const QString &branchId, const QString &branchName) {
@@ -374,6 +395,8 @@ namespace StructuraSystems::Client {
     }
 
     void DocumentModel::setModified(bool modified) {
+        if (ReadOnly && modified)
+            return;
         if (Modified == modified)
             return;
         Modified = modified;
@@ -388,7 +411,7 @@ namespace StructuraSystems::Client {
     }
 
     void DocumentModel::setBody(int row, const QString &body) {
-        if (Detached || !validRow(row))
+        if (ReadOnly || Detached || !validRow(row))
             return;
         auto &entry = Rows[row];
         const auto newBody = body.toStdString();
@@ -401,7 +424,7 @@ namespace StructuraSystems::Client {
     }
 
     void DocumentModel::setLanguage(int row, const QString &language) {
-        if (Detached || !validRow(row))
+        if (ReadOnly || Detached || !validRow(row))
             return;
         auto &entry = Rows[row];
         const auto normalized = normalizeLanguage(language);
@@ -428,7 +451,7 @@ namespace StructuraSystems::Client {
     }
 
     void DocumentModel::moveRow(int from, int to) {
-        if (Detached || !validRow(from) || !validRow(to) || from == to)
+        if (ReadOnly || Detached || !validRow(from) || !validRow(to) || from == to)
             return;
 
         beginMoveRows(QModelIndex(), from, from, QModelIndex(), to > from ? to + 1 : to);
@@ -444,7 +467,7 @@ namespace StructuraSystems::Client {
     }
 
     void DocumentModel::insertElement(int row, const QString &language) {
-        if (Detached)
+        if (ReadOnly || Detached)
             return;
         row = std::clamp(row, 0, int(Rows.size()));
 
@@ -476,7 +499,7 @@ namespace StructuraSystems::Client {
     }
 
     void DocumentModel::removeElement(int row) {
-        if (Detached || !validRow(row))
+        if (ReadOnly || Detached || !validRow(row))
             return;
 
         const auto element = std::static_pointer_cast<KerML::Entities::Element>(Rows[row].Element);
@@ -519,7 +542,7 @@ namespace StructuraSystems::Client {
     }
 
     bool DocumentModel::save(const QString &basePath) {
-        if (Project == nullptr)
+        if (ReadOnly || Project == nullptr)
             return false;
 
         const auto path = basePath + "/" + QString::fromStdString(Project->getName());
@@ -785,6 +808,8 @@ namespace StructuraSystems::Client {
     }
 
     void DocumentModel::applyUpload(std::shared_ptr<SysMLv2::REST::Project> project, std::shared_ptr<SysMLv2::REST::Commit> commit) {
+        if (ReadOnly)
+            return;
         Project = std::move(project);
         Commit = std::move(commit);
         IsOnline = true;

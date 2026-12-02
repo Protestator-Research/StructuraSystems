@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
@@ -28,29 +27,31 @@ ColumnLayout {
         AppController.refreshRemoteUsages()
     }
 
-    spacing: 6
+    spacing: Theme.spacingS
 
     Label {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        font.pixelSize: 12
-        color: Theme.textSecondary
+        lineHeightMode: Text.FixedHeight
+        lineHeight: Theme.lineHeightBodySmall
+        font: Theme.typeBodySmall
+        color: Theme.textOnSurfaceVariant
         text: qsTr("A document sees the libraries of the same or a lower level. The level of a local library follows from the "
                    + "libraries it imports, unless you set it here. The open document is always on top.")
     }
 
     RowLayout {
         Layout.fillWidth: true
-        spacing: 10
+        spacing: Theme.spacingM
         Label {
             text: qsTr("Level 0")
-            font.weight: Font.Medium
-            color: Theme.textPrimary
+            font: Theme.typeTitleSmall
+            color: Theme.textOnSurface
         }
         Label {
             Layout.fillWidth: true
             text: qsTr("Standard library (fixed)")
-            color: Theme.textSecondary
+            color: Theme.textOnSurfaceVariant
         }
     }
 
@@ -58,7 +59,8 @@ ColumnLayout {
         id: list
 
         Layout.fillWidth: true
-        Layout.preferredHeight: Math.min(Math.max(contentHeight, 44), 150)
+        Layout.preferredHeight: Math.min(contentHeight, 150)
+        visible: count > 0
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         model: page.libraries.entries
@@ -75,7 +77,7 @@ ColumnLayout {
             required property string packages
 
             width: ListView.view.width
-            spacing: 8
+            spacing: Theme.spacingS
 
             ColumnLayout {
                 Layout.fillWidth: true
@@ -84,13 +86,13 @@ ColumnLayout {
                     Layout.fillWidth: true
                     text: entry.file
                     elide: Text.ElideMiddle
-                    color: Theme.textPrimary
+                    color: Theme.textOnSurface
                 }
                 Label {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    font.pixelSize: 11
-                    color: entry.inCycle ? Theme.warning : Theme.textSecondary
+                    font: Theme.typeLabelSmall
+                    color: entry.inCycle ? Theme.warning : Theme.textOnSurfaceVariant
                     text: (entry.packages.length > 0 ? entry.packages : qsTr("no package"))
                           + (entry.inCycle ? " - " + qsTr("import cycle") : "")
                           + (entry.overridden ? " - " + qsTr("level set manually") : "")
@@ -108,12 +110,10 @@ ColumnLayout {
                 // pending change, so a reset of the list does not lose it.
                 onValueModified: page.libraries.setLevelLater(entry.file, levelBox.value)
             }
-            ToolButton {
+            IconToolButton {
                 visible: entry.overridden
-                text: "↺"
-                ToolTip.visible: hovered
-                Accessible.name: entry.declared ? qsTr("Use the level from the imports") : qsTr("Do not use as library")
-                ToolTip.text: entry.declared ? qsTr("Use the level from the imports") : qsTr("Do not use as library")
+                iconSource: Theme.iconRefresh
+                tip: entry.declared ? qsTr("Use the level from the imports") : qsTr("Do not use as library")
                 onClicked: page.libraries.clearLibrary(entry.file)
             }
         }
@@ -123,9 +123,11 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: list.count === 0
         wrapMode: Text.Wrap
-        color: Theme.textSecondary
+        lineHeightMode: Text.FixedHeight
+        lineHeight: Theme.lineHeightBodyMedium
+        color: Theme.textOnSurfaceVariant
         text: !page.libraries.hasFolder ? qsTr("Open a folder to see its libraries.")
-              : page.libraries.scanning ? qsTr("Scanning the folder...")
+              : page.libraries.scanning ? qsTr("Scanning the folder…")
               : qsTr("No library found. Files with a \"library package\" are libraries, other files can be made libraries in the "
                      + "context menu of the project tree.")
     }
@@ -135,9 +137,9 @@ ColumnLayout {
     Rectangle {
         visible: page.online
         Layout.fillWidth: true
-        Layout.topMargin: 6
+        Layout.topMargin: Theme.spacingS
         Layout.preferredHeight: 1
-        color: Theme.outline
+        color: Theme.outlineVariant
     }
     RowLayout {
         visible: page.online
@@ -145,8 +147,8 @@ ColumnLayout {
         Label {
             Layout.fillWidth: true
             elide: Text.ElideRight
-            font.weight: Font.Medium
-            color: Theme.textPrimary
+            font: Theme.typeTitleSmall
+            color: Theme.textOnSurface
             text: qsTr("Project usages of %1").arg(page.document ? page.document.title : "")
         }
         BusyIndicator {
@@ -160,8 +162,10 @@ ColumnLayout {
         visible: page.online
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        font.pixelSize: 12
-        color: Theme.textSecondary
+        lineHeightMode: Text.FixedHeight
+        lineHeight: Theme.lineHeightBodySmall
+        font: Theme.typeBodySmall
+        color: Theme.textOnSurfaceVariant
         text: qsTr("The projects this project uses, each pinned to a commit. They are stored on the server and are used for names that "
                    + "neither the standard library nor the local libraries define. A used project is below its user.")
     }
@@ -187,14 +191,14 @@ ColumnLayout {
             required property string status
 
             width: ListView.view.width
-            spacing: 8
+            spacing: Theme.spacingS
 
             TapHandler {
                 acceptedButtons: Qt.RightButton
                 onTapped: usageMenu.popup()
             }
 
-            Menu {
+            AppMenu {
                 id: usageMenu
 
                 MenuItem {
@@ -204,7 +208,7 @@ ColumnLayout {
                 }
                 MenuItem {
                     enabled: !AppController.busy
-                    text: qsTr("Remove usage...")
+                    text: qsTr("Remove usage…")
                     onTriggered: page.removeUsageRequested(usage.usageId, usage.projectName)
                 }
             }
@@ -215,23 +219,21 @@ ColumnLayout {
                 Label {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    color: Theme.textPrimary
+                    color: Theme.textOnSurface
                     text: usage.projectName + " @ " + usage.commitId
                 }
                 Label {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    font.pixelSize: 11
-                    color: usage.status.length > 0 ? Theme.warning : Theme.textSecondary
+                    font: Theme.typeLabelSmall
+                    color: usage.status.length > 0 ? Theme.warning : Theme.textOnSurfaceVariant
                     text: usage.status.length > 0 ? usage.status : qsTr("Level %1").arg(usage.level)
                 }
             }
-            ToolButton {
-                text: "\u21BB"
+            IconToolButton {
+                iconSource: Theme.iconRefresh
+                tip: qsTr("Update to the latest commit")
                 enabled: !AppController.busy
-                Accessible.name: qsTr("Update to the latest commit")
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Update to the latest commit")
                 onClicked: AppController.updateRemoteUsage(usage.usageId)
             }
             IconToolButton {
@@ -247,16 +249,17 @@ ColumnLayout {
         visible: page.online && usageList.count === 0
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        color: Theme.textSecondary
-        text: AppController.remoteUsagesLoading ? qsTr("Reading the project usages...")
+        lineHeightMode: Text.FixedHeight
+        lineHeight: Theme.lineHeightBodyMedium
+        color: Theme.textOnSurfaceVariant
+        text: AppController.remoteUsagesLoading ? qsTr("Reading the project usages…")
               : qsTr("This project uses no other project.")
     }
 
-    Button {
+    TextButton {
         visible: page.online
-        text: qsTr("Add usage...")
-        flat: true
-        enabled: AppController.connected && !AppController.busy
+        text: qsTr("Add usage…")
+        enabled: AppController.currentDocumentReachable && !AppController.busy
         onClicked: page.addUsageRequested()
     }
 }

@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
@@ -9,7 +8,7 @@ import StructuraSystems
 // openFor(projectId, name) is used when the project is known (context menu of a project), openPicker() lets the user choose it.
 // There is one instance of this dialog (in Main.qml); the other views ask Main to open it.
 // The project and the branch are passed by their ids, never by a row: the lists can change while the dialog is open.
-Dialog {
+AppDialog {
     id: dialog
 
     /** Id of the used project if it is fixed, empty if the user picks it. */
@@ -54,9 +53,6 @@ Dialog {
         AppController.loadUsageBranches(projectId)
     }
 
-    parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
-    modal: true
     title: qsTr("Add project usage")
     width: 480
 
@@ -86,12 +82,14 @@ Dialog {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 10
+        spacing: Theme.spacingM
 
         Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            color: Theme.textSecondary
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodyMedium
+            color: Theme.textOnSurfaceVariant
             text: dialog.document
                   ? qsTr("The chosen project is added to \"%1\" as a usage, pinned to the head commit of the chosen branch. "
                          + "This creates a commit on the branch of the document.").arg(dialog.document.title)
@@ -102,8 +100,8 @@ Dialog {
             visible: dialog.fixedId.length > 0
             Layout.fillWidth: true
             elide: Text.ElideRight
-            font.weight: Font.Medium
-            color: Theme.textPrimary
+            font: Theme.typeTitleSmall
+            color: Theme.textOnSurface
             text: qsTr("Used project: %1").arg(dialog.fixedName)
         }
         ComboBox {
@@ -121,14 +119,14 @@ Dialog {
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: Theme.spacingS
             ComboBox {
                 id: branchBox
 
                 Layout.fillWidth: true
                 enabled: !dialog.waiting && count > 0
                 model: AppController.usageBranchNames
-                displayText: count > 0 ? currentText : (AppController.usageBranchesLoading ? qsTr("Loading the branches...") : qsTr("No branch"))
+                displayText: count > 0 ? currentText : (AppController.usageBranchesLoading ? qsTr("Loading the branches…") : qsTr("No branch"))
                 Accessible.name: qsTr("Branch of the used project")
             }
             BusyIndicator {
@@ -141,16 +139,14 @@ Dialog {
     }
 
     footer: DialogFooter {
-        Button {
+        TextButton {
             id: cancelButton
             text: qsTr("Cancel")
-            flat: true
             enabled: !dialog.waiting
             onClicked: dialog.reject()
         }
-        Button {
-            text: dialog.waiting ? qsTr("Adding...") : qsTr("Add usage")
-            highlighted: true
+        TextButton {
+            text: dialog.waiting ? qsTr("Adding…") : qsTr("Add usage")
             enabled: dialog.canAdd
             onClicked: dialog.submit()
         }
