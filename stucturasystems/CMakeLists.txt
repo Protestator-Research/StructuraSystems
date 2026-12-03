@@ -284,11 +284,9 @@ elseif(TARGET antlr4_static)
     target_link_libraries(StructuraSystems PUBLIC antlr4_static)
 endif()
 
-# Core of the graphical diagram editor (plain C++20, no Qt) and its unit tests.
+# Core of the graphical diagram editor (plain C++20, no Qt). Its unit tests are added by the top-level CMakeLists.txt
+# (RUN_TESTS) together with the other tests.
 add_subdirectory(src/Diagram)
-if(RUN_TESTS)
-    add_subdirectory(tests)
-endif()
 
 # The version is shown by QCoreApplication::applicationVersion().
 target_compile_definitions(StructuraSystems PRIVATE STRUCTURA_VERSION_STRING="${STRUCTURA_VERSION}")
