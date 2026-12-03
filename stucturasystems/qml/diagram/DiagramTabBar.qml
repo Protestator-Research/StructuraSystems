@@ -41,41 +41,38 @@ RowLayout {
                 anchors.right: parent.right
                 height: 2
                 visible: tab.current
-                color: Theme.accent
+                color: Theme.primary
             }
 
             contentItem: RowLayout {
                 spacing: 4
-                Image {
-                    Layout.preferredWidth: 16
-                    Layout.preferredHeight: 16
+                Icon {
+                    size: Theme.iconSizeSmall
                     source: Theme.iconDiagram
-                    sourceSize: Qt.size(16, 16)
+                    color: tab.current ? Theme.primary : Theme.textOnSurfaceVariant
                 }
                 Label {
                     Layout.fillWidth: true
                     text: tab.modelData.title
                     elide: Text.ElideRight
                     font.weight: tab.current ? Font.DemiBold : Font.Normal
-                    color: tab.current ? Theme.textPrimary : Theme.textSecondary
+                    color: tab.current ? Theme.primary : Theme.textOnSurfaceVariant
                 }
-                ToolButton {
-                    implicitWidth: 28
-                    implicitHeight: 28
-                    padding: 0
-                    text: "↗"
-                    font.pixelSize: 14
+                IconToolButton {
+                    iconSource: Theme.iconOpenWindow
+                    iconSize: Theme.iconSizeSmall
+                    containerSize: 28
+                    implicitWidth: 32
+                    implicitHeight: 32
+                    tip: qsTr("Open in own window")
                     onClicked: bar.host.detach(tab.index)
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Open in own window")
-                    ToolTip.delay: 600
                 }
                 IconToolButton {
                     iconSource: Theme.iconClose
-                    iconSize: 16
-                    implicitWidth: 28
-                    implicitHeight: 28
-                    padding: 0
+                    iconSize: Theme.iconSizeSmall
+                    containerSize: 28
+                    implicitWidth: 32
+                    implicitHeight: 32
                     tip: qsTr("Close the diagram editor")
                     onClicked: bar.host.close(tab.index)
                 }

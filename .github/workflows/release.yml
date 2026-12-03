@@ -1,0 +1,312 @@
+name: Release
+
+# Builds the installers (Windows NSIS, macOS DMG, Linux DEB + AppImage) for every push to a release branch "v<major>.<minor>.<patch>"
+# (e.g. v2611.1.0) and attaches them to a draft release "<major>.<minor>.<patch>" (tag name without the "v").
+# Every further push to the branch replaces the installers of the draft. Publishing the draft is a manual step.
+#
+# workflow_dispatch builds the installers of the selected ref without creating a release. It can also upload the freshly
+# built Conan packages (Qt, Boost, ...) to the Artifactory, so the next runs do not have to build them from source.
+
+on:
+  push:
+    branches:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      upload_conan_packages:
+        description: 'Upload the Conan packages built by this run to the Artifactory remote'
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  ARTIFACTORY_URL: ${{ secrets.ARTIFACTORY_URL }}
+  ARTIFACTORY_TOKEN: ${{ secrets.ARTIFACTORY_TOKEN }}
+  ARTIFACTORY_USER: ${{ secrets.ARTIFACTORY_USERNAME }}
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - name: derive version from the branch name
+        id: version
+        shell: bash
+        run: |
+          branch="${GITHUB_REF_NAME}"
+          version=""
+          release="false"
+          if [[ "${GITHUB_REF_TYPE}" == "branch" && "${branch}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            version="${branch#v}"
+            if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+              release="true"
+            fi
+          elif [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            echo "::error::The branch '${branch}' starts with 'v' but is not a release branch. Release branches are named v<major>.<minor>.<patch>, e.g. v2611.1.0."
+            exit 1
+          else
+            echo "Manual run on '${branch}': the default version of CMakeLists.txt is used, no release is created."
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "release=${release}" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.PAT_RESOURCES_PR }}
+      - name: prepare runner
+        shell: bash
+        run: |
+          python -m pip install --upgrade conan pillow
+          conan profile detect
+          conan remote add protestator-conan "$ARTIFACTORY_URL"
+          conan remote login -p "$ARTIFACTORY_TOKEN" protestator-conan "$ARTIFACTORY_USER"
+          conan remote remove conancenter
+          if ! command -v makensis >/dev/null 2>&1 && [ ! -f "/c/Program Files (x86)/NSIS/makensis.exe" ]; then
+            choco install nsis -y --no-progress
+          fi
+          echo "C:\\Program Files (x86)\\NSIS" >> "$GITHUB_PATH"
+      - name: restore Conan packages
+        id: conan-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.conan2/p
+          key: conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-${{ github.run_id }}
+          restore-keys: |
+            conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-
+            conan-${{ runner.os }}-
+      - name: build
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          version_arg=()
+          if [ -n "$VERSION" ]; then version_arg=(--version="$VERSION"); fi
+          conan build . "${version_arg[@]}" -s build_type=Release --build=missing
+      - name: clean Conan build folders
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: conan cache clean "*" --build --temp --source || true
+      - name: save Conan packages
+        if: ${{ !cancelled() && steps.conan-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.conan2/p
+          key: conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-${{ github.run_id }}
+      - name: package
+        # The Conan build environment provides the CMake of the recipe (tool_requires), which configured the build.
+        shell: cmd
+        run: |
+          cmake --version
+          cpack --version
+          call build\generators\conanbuild.bat || exit /b 1
+          cmake --version
+          cpack --version
+          if not exist dist mkdir dist
+          cd build || exit /b 1
+          cpack -G NSIS -C Release -B "%GITHUB_WORKSPACE%\dist" || exit /b 1
+          dir "%GITHUB_WORKSPACE%\dist"
+      - name: upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows
+          path: dist/*.exe
+          if-no-files-found: error
+      - name: upload Conan packages
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_conan_packages }}
+        shell: bash
+        run: conan upload "*" -r protestator-conan --confirm
+
+  macos:
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.PAT_RESOURCES_PR }}
+      - name: prepare runner
+        run: |
+          brew install autoconf automake libtool pkgconf || true
+          python3 -m venv "$HOME/venv"
+          echo "$HOME/venv/bin" >> "$GITHUB_PATH"
+          "$HOME/venv/bin/pip" install --upgrade conan pillow
+          export PATH="$HOME/venv/bin:$PATH"
+          conan profile detect
+          conan remote add protestator-conan "$ARTIFACTORY_URL"
+          conan remote login -p "$ARTIFACTORY_TOKEN" protestator-conan "$ARTIFACTORY_USER"
+          conan remote remove conancenter
+      - name: restore Conan packages
+        id: conan-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.conan2/p
+          key: conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-${{ github.run_id }}
+          restore-keys: |
+            conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-
+            conan-${{ runner.os }}-
+      - name: build
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          version_arg=()
+          if [ -n "$VERSION" ]; then version_arg=(--version="$VERSION"); fi
+          conan build . "${version_arg[@]}" -s build_type=Release --build=missing
+      - name: clean Conan build folders
+        if: ${{ !cancelled() }}
+        run: conan cache clean "*" --build --temp --source || true
+      - name: save Conan packages
+        if: ${{ !cancelled() && steps.conan-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.conan2/p
+          key: conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-${{ github.run_id }}
+      - name: package
+        run: |
+          cmake --version
+          cpack --version
+          # The Conan build environment provides the CMake of the recipe (tool_requires), which configured the build.
+          . build/Release/generators/conanbuild.sh
+          cmake --version
+          cpack --version
+          mkdir -p dist
+          (cd build/Release && cpack -G DragNDrop -B "$GITHUB_WORKSPACE/dist")
+          ls -l dist
+      - name: upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-macos
+          path: dist/*.dmg
+          if-no-files-found: error
+      - name: upload Conan packages
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_conan_packages }}
+        run: conan upload "*" -r protestator-conan --confirm
+
+  linux:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.PAT_RESOURCES_PR }}
+      - name: prepare runner
+        run: |
+          sudo apt update && sudo apt -y install make autoconf python3 python3-pip python3-venv libgl-dev libgl1-mesa-dev xkb-data libx11-xcb-dev libfontenc-dev libxaw7-dev libxcomposite-dev libxcursor-dev libxdamage-dev libxfixes-dev libxi-dev libxinerama-dev libxkbfile-dev libxmu-dev libxmuu-dev libxpm-dev libxrandr-dev libxres-dev libxss-dev libxtst-dev libxv-dev libxxf86vm-dev libxcb-glx0-dev libxcb-render-util0-dev libxcb-xkb-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-keysyms1-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-sync-dev libxcb-xfixes0-dev libxcb-xinerama0-dev libxcb-dri3-dev libxcb-cursor-dev libxcb-dri2-0-dev libxcb-dri3-dev libxcb-present-dev libxcb-composite0-dev libxcb-ewmh-dev libxcb-res0-dev libxcb-util-dev uuid-dev libsecret-1-dev file dpkg-dev fakeroot binutils desktop-file-utils squashfs-tools
+          python3 -m venv "$HOME/venv"
+          echo "$HOME/venv/bin" >> "$GITHUB_PATH"
+          "$HOME/venv/bin/pip" install --upgrade conan pillow
+          export PATH="$HOME/venv/bin:$PATH"
+          conan profile detect
+          conan remote add protestator-conan "$ARTIFACTORY_URL"
+          conan remote login -p "$ARTIFACTORY_TOKEN" protestator-conan "$ARTIFACTORY_USER"
+          conan remote remove conancenter
+      - name: restore Conan packages
+        id: conan-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.conan2/p
+          key: conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-${{ github.run_id }}
+          restore-keys: |
+            conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-
+            conan-${{ runner.os }}-
+      - name: build
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          version_arg=()
+          if [ -n "$VERSION" ]; then version_arg=(--version="$VERSION"); fi
+          conan build . "${version_arg[@]}" -s build_type=Release --build=missing
+      - name: clean Conan build folders
+        if: ${{ !cancelled() }}
+        run: conan cache clean "*" --build --temp --source || true
+      - name: save Conan packages
+        if: ${{ !cancelled() && steps.conan-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.conan2/p
+          key: conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-${{ github.run_id }}
+      - name: package DEB
+        run: |
+          cmake --version
+          cpack --version
+          # The Conan build environment provides the CMake of the recipe (tool_requires), which configured the build.
+          . build/Release/generators/conanbuild.sh
+          cmake --version
+          cpack --version
+          mkdir -p dist
+          (cd build/Release && cpack -G DEB -B "$GITHUB_WORKSPACE/dist")
+          ls -l dist
+      - name: package AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          version="$(sed -n 's/^STRUCTURA_VERSION:[A-Z]*=//p' build/Release/CMakeCache.txt)"
+          echo "version: ${version}"
+          # Download first and run appimagetool outside of the Conan environment (its LD_LIBRARY_PATH would be inherited).
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          (
+            . build/Release/generators/conanbuild.sh
+            cmake --version
+            cmake --install build/Release --prefix "$RUNNER_TEMP/structura-tree"
+          )
+          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" sh packaging/linux/build-appimage.sh "$RUNNER_TEMP/structura-tree" "${version}" dist
+          ls -l dist
+      - name: upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-linux
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+          if-no-files-found: error
+      - name: upload Conan packages
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_conan_packages }}
+        run: conan upload "*" -r protestator-conan --confirm
+
+  release:
+    needs: [version, windows, macos, linux]
+    if: ${{ needs.version.outputs.release == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: download installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          merge-multiple: true
+          path: dist
+      - name: create or update the draft release
+        shell: bash
+        run: |
+          ls -l dist
+          # A draft has no tag yet and is not returned by "gh release view <tag>", so the list is searched.
+          if gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName' | grep -Fxq "$VERSION"; then
+            gh release upload "$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --draft \
+              --target "$GITHUB_SHA" --title "StructuraSystems $VERSION" \
+              --notes "Installers of StructuraSystems $VERSION (built from branch ${GITHUB_REF_NAME}). The installers are not signed."
+          fi
+          # Later pushes replace the files; the draft has to follow the branch to the newest commit.
+          gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft

@@ -36,8 +36,7 @@ Item {
             horizontalAlignment: Text.AlignRight
             text: index + 1
             font: gutter.target.font
-            color: Theme.textSecondary
-            opacity: 0.7
+            color: Theme.textOnSurfaceVariant
         }
     }
 }

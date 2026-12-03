@@ -22,7 +22,7 @@ Item {
     implicitWidth: pane.width
     implicitHeight: pane.implicitHeight
 
-    /** @param level 0 info, 1 success, 2 warning, 3 error */
+    /** @param level 0 info, 1 success, 2 warning, 3 error (not visualised: the snackbar looks the same for all) */
     function show(level, message, details) {
         _queue.push({ level: level, message: message, details: details })
         if (!pane.opened && !gap.running)
@@ -58,7 +58,7 @@ Item {
     // Short pause so that the fade out of one message finishes before the next one appears.
     Timer {
         id: gap
-        interval: Theme.animationDuration + 60
+        interval: Theme.durationShort4 + 60
         onTriggered: control._showNext()
     }
 
@@ -73,17 +73,19 @@ Item {
         visible: opacity > 0
         y: opened ? 0 : 16
         padding: 0
-        leftPadding: 16
-        rightPadding: 6
+        leftPadding: Theme.spacingL
+        rightPadding: Theme.spacingS
+        topPadding: 0
+        bottomPadding: 0
+        implicitHeight: Math.max(48, implicitContentHeight + topPadding + bottomPadding)
         Material.elevation: 6
-        Material.roundedScale: Material.SmallScale
-        Material.background: control._level === 3 ? "#8c2f2f"
-                             : control._level === 2 ? "#8a5a00"
-                             : control._level === 1 ? "#2e6b47" : "#2f4858"
-        Material.foreground: "white"
+        Material.roundedScale: Theme.shapeExtraSmall
+        Material.background: Theme.inverseSurface
+        // Child controls (close button, Details) inherit the inverse content colour.
+        Material.foreground: Theme.textOnInverseSurface
 
-        Behavior on opacity { NumberAnimation { duration: Theme.animationDuration; easing.type: Easing.OutCubic } }
-        Behavior on y { NumberAnimation { duration: Theme.animationDuration; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: Theme.durationShort4; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingStandard } }
+        Behavior on y { NumberAnimation { duration: Theme.durationShort4; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingStandard } }
 
         HoverHandler {
             id: hover
@@ -96,29 +98,25 @@ Item {
         }
 
         contentItem: RowLayout {
-            spacing: 10
+            spacing: Theme.spacingM
 
-            Icon {
-                size: 20
-                source: control._level === 3 ? Theme.iconError
-                        : control._level === 2 ? Theme.iconWarning
-                        : control._level === 1 ? Theme.iconCheck : Theme.iconInfo
-            }
             Label {
                 Layout.fillWidth: true
-                Layout.topMargin: 10
-                Layout.bottomMargin: 10
+                Layout.topMargin: Theme.spacingM
+                Layout.bottomMargin: Theme.spacingM
                 text: control._message
                 wrapMode: Text.Wrap
+                lineHeightMode: Text.FixedHeight
+                lineHeight: Theme.lineHeightBodyMedium
                 maximumLineCount: 3
                 elide: Text.ElideRight
-                color: "white"
+                font: Theme.typeBodyMedium
+                color: Theme.textOnInverseSurface
             }
-            Button {
+            TextButton {
                 visible: control._details.length > 0
-                flat: true
                 text: qsTr("Details")
-                Material.foreground: "#cfe9ff"
+                contentColor: Theme.inversePrimary
                 onClicked: {
                     control.detailsRequested(control._details)
                     control.dismiss()
@@ -126,7 +124,7 @@ Item {
             }
             IconToolButton {
                 iconSource: Theme.iconClose
-                iconSize: 16
+                contentColor: Theme.textOnInverseSurface
                 tip: qsTr("Dismiss")
                 onClicked: control.dismiss()
             }

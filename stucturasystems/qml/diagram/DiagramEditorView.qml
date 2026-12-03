@@ -405,13 +405,10 @@ Item {
                 ToolTip.text: qsTr("Zoom in (Ctrl + mouse wheel)")
                 ToolTip.delay: 600
             }
-            ToolButton {
-                text: window.inWindow ? "\u29c9" : "\u2197"
-                font.pixelSize: 16
+            IconToolButton {
+                iconSource: window.inWindow ? Theme.iconShowAsTab : Theme.iconOpenWindow
+                tip: window.inWindow ? qsTr("Show as tab beside the document") : qsTr("Open in own window")
                 onClicked: window.moveRequested()
-                ToolTip.visible: hovered
-                ToolTip.text: window.inWindow ? qsTr("Show as tab beside the document") : qsTr("Open in own window")
-                ToolTip.delay: 600
             }
         }
 

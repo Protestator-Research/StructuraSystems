@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
 
@@ -9,7 +8,7 @@ Item {
     id: control
 
     property url iconSource
-    property int iconSize: 64
+    property int iconSize: Theme.iconSizeLarge
     property string title
     property string text
     default property alias actions: actionRow.data
@@ -21,7 +20,7 @@ Item {
         id: column
         anchors.centerIn: parent
         width: Math.min(parent.width - 32, 360)
-        spacing: 10
+        spacing: Theme.spacingM
 
         Icon {
             Layout.alignment: Qt.AlignHCenter
@@ -33,25 +32,28 @@ Item {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightTitleMedium
             text: control.title
-            font.pixelSize: 17
-            font.weight: Font.Medium
-            color: Theme.textPrimary
+            font: Theme.typeTitleMedium
+            color: Theme.textOnSurface
         }
         Label {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.lineHeightBodyMedium
             text: control.text
             visible: text.length > 0
-            color: Theme.textSecondary
+            color: Theme.textOnSurfaceVariant
         }
         Flow {
             id: actionRow
             Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: 6
+            Layout.topMargin: Theme.spacingS
             Layout.maximumWidth: column.width
-            spacing: 8
+            spacing: Theme.spacingS
         }
     }
 }

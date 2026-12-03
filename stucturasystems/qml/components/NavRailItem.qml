@@ -1,69 +1,70 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import StructuraSystems
 
-// One destination of the navigation rail: icon on a Material "pill" indicator with a label below.
+// One destination of the navigation rail: icon on a fully rounded active indicator with a label below (Material Design 3).
 AbstractButton {
     id: control
 
     property url iconSource
+    /** Filled variant shown while the destination is selected. */
+    property url selectedIconSource
     property bool selected: false
 
     implicitWidth: Theme.railWidth
-    implicitHeight: 66
+    implicitHeight: 64
     hoverEnabled: true
     focusPolicy: Qt.TabFocus
 
     Accessible.name: text
     Accessible.role: Accessible.PageTab
+    Keys.onReturnPressed: event => { control.click(); event.accepted = true }
+    Keys.onEnterPressed: event => { control.click(); event.accepted = true }
     ToolTip.visible: hovered
     ToolTip.text: text
-    ToolTip.delay: 700
+    ToolTip.delay: Theme.tooltipDelay
 
-    background: Item {
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: 2
-            radius: 8
-            color: "transparent"
-            border.width: control.visualFocus ? 2 : 0
-            border.color: Material.accentColor
-        }
-    }
+    background: Item { }
 
     contentItem: Column {
-        spacing: 4
-        topPadding: 6
+        spacing: Theme.spacingXs
 
         Item {
             width: parent.width
             height: 32
 
             Rectangle {
-                id: pill
+                id: indicator
                 anchors.centerIn: parent
                 width: 56
                 height: 32
-                radius: 16
-                color: control.selected ? Theme.indicator
-                                        : control.hovered ? Qt.alpha(Theme.textPrimary, 0.08) : "transparent"
-                Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                radius: height / 2
+                color: control.selected ? Theme.secondaryContainer : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.durationShort3; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingStandard } }
+
+                StateLayer {
+                    color: control.selected ? Theme.textOnSecondaryContainer : Theme.textOnSurface
+                    hovered: control.enabled && control.hovered
+                    pressed: control.enabled && control.down
+                    focused: control.enabled && control.visualFocus
+                }
+                FocusRing { active: control.visualFocus }
             }
             Icon {
                 anchors.centerIn: parent
-                source: control.iconSource
-                size: 24
-                opacity: control.enabled ? 1 : 0.4
+                source: control.selected && control.selectedIconSource.toString().length > 0
+                        ? control.selectedIconSource : control.iconSource
+                color: !control.enabled ? Theme.disabledContent
+                       : control.selected ? Theme.textOnSecondaryContainer : Theme.textOnSurfaceVariant
             }
         }
         Label {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             text: control.text
-            font.pixelSize: 12
-            font.weight: control.selected ? Font.DemiBold : Font.Normal
-            color: control.selected ? Theme.textPrimary : Theme.textSecondary
+            font: Theme.typeLabelMedium
+            color: !control.enabled ? Theme.disabledContent
+                   : control.selected ? Theme.secondary : Theme.textOnSurfaceVariant
         }
     }
 }

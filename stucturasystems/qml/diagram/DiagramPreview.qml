@@ -123,8 +123,7 @@ Item {
             Button {
                 flat: true
                 text: qsTr("Enlarge")
-                icon.source: Theme.iconPreview
-                icon.color: "transparent"
+                icon.source: Theme.iconEnlarge
                 icon.width: 18
                 icon.height: 18
                 onClicked: enlarged.open()
@@ -136,7 +135,6 @@ Item {
                 flat: true
                 text: qsTr("Open in diagram editor")
                 icon.source: Theme.iconDiagram
-                icon.color: "transparent"
                 icon.width: 18
                 icon.height: 18
                 onClicked: preview.openRequested()
@@ -216,18 +214,17 @@ Item {
                     text: qsTr("Diagram (read only)")
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
-                    color: Theme.textPrimary
+                    color: Theme.textOnSurface
                 }
-                Button {
-                    flat: true
-                    text: qsTr("Fit")
+                IconToolButton {
+                    iconSource: Theme.iconFit
+                    tip: qsTr("Fit the diagram into the view")
                     onClicked: enlargedCanvas.fitToContent()
                 }
                 Button {
                     text: qsTr("Edit in diagram editor")
                     highlighted: true
                     icon.source: Theme.iconDiagram
-                    icon.color: "transparent"
                     icon.width: 18
                     icon.height: 18
                     onClicked: {
@@ -235,12 +232,10 @@ Item {
                         preview.openRequested()
                     }
                 }
-                Button {
-                    flat: true
-                    text: "✕"
+                IconToolButton {
+                    iconSource: Theme.iconClose
+                    tip: qsTr("Close (Esc)")
                     onClicked: enlarged.close()
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Close (Esc)")
                 }
             }
 

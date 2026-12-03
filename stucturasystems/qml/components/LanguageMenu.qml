@@ -2,11 +2,10 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import StructuraSystems
 
 // Menu that offers the four element languages.
-Menu {
+AppMenu {
     id: control
 
     signal languageSelected(string language)
