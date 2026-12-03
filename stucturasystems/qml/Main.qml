@@ -233,6 +233,21 @@ ApplicationWindow {
             AppController.parseCurrent()
     }
 
+    /** The editor side of the current document. */
+    function activeEditorPane() {
+        return activePane === 0 ? leftPane : rightPane
+    }
+
+    /** Opens the find widget of the active editor side. A single-line selection in the focused text becomes the query. */
+    function openSearch() {
+        if (doc === null)
+            return
+        const selected = activeFocusItem ? activeFocusItem.selectedText : undefined
+        // Only a selection of one line (no line break of any kind) becomes the query.
+        const initial = typeof selected === "string" && selected.length > 0 && selected.length <= 120 && !/[\n\r\u2028\u2029]/.test(selected) ? selected : ""
+        activeEditorPane().openSearch(initial)
+    }
+
     function toggleTheme() {
         AppController.settings.themeMode = Theme.dark ? 1 : 2
         AppController.settings.save()
@@ -476,6 +491,27 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+N"]; onActivated: root.newProject(false) }
     Shortcut { sequences: ["Ctrl+S"]; onActivated: root.saveCurrent() }
     Shortcut { sequences: ["F5"]; onActivated: root.parseCurrent() }
+    Shortcut {
+        sequences: [StandardKey.Find]
+        enabled: root.doc !== null
+        onActivated: root.openSearch()
+    }
+    // The side that is hidden when the split is closed does not keep an open find widget.
+    onSplitOpenChanged: {
+        if (!splitOpen)
+            rightPane.closeSearch()
+    }
+    // Next and previous hit also work while the keyboard focus is in the editor (the field of the bar handles the keys itself).
+    Shortcut {
+        sequences: ["F3"]
+        enabled: root.doc !== null && root.activeEditorPane().searchOpen
+        onActivated: root.activeEditorPane().searchNext()
+    }
+    Shortcut {
+        sequences: ["Shift+F3"]
+        enabled: root.doc !== null && root.activeEditorPane().searchOpen
+        onActivated: root.activeEditorPane().searchPrevious()
+    }
     Shortcut {
         sequences: ["Ctrl+W"]
         enabled: root.doc !== null
@@ -995,6 +1031,12 @@ ApplicationWindow {
                         Layout.leftMargin: Theme.spacingXs
                         Layout.rightMargin: Theme.spacingXs
                         color: Theme.outlineVariant
+                    }
+                    IconToolButton {
+                        iconSource: Theme.iconSearch
+                        tip: qsTr("Search in document (Ctrl+F)")
+                        enabled: root.doc !== null
+                        onClicked: root.openSearch()
                     }
                     IconToolButton {
                         iconSource: Theme.iconSave
