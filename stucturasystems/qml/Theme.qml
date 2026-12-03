@@ -230,6 +230,21 @@ QtObject {
     readonly property url iconRefresh: "qrc:/symbols/refresh.png"
     readonly property url iconEdit: "qrc:/symbols/edit.png"
     readonly property url iconPreview: "qrc:/symbols/visibility.png"
+    // diagram editor
+    readonly property url iconDiagram: "qrc:/symbols/schema.png"
+    readonly property url iconEnlarge: "qrc:/symbols/open_in_full.png"
+    readonly property url iconOpenWindow: "qrc:/symbols/open_in_new.png"
+    readonly property url iconShowAsTab: "qrc:/symbols/tab.png"
+    readonly property url iconFit: "qrc:/symbols/fit_screen.png"
+
+    // ---------------------------------------------------------------- names used by the diagram editor
+    // (from before the Material Design 3 roles; mapped onto them)
+    readonly property color accent: primary
+    readonly property color card: surfaceContainerLowest
+    readonly property color panel: surfaceContainerLow
+    readonly property color danger: error
+    readonly property color textPrimary: textOnSurface
+    readonly property color textSecondary: textOnSurfaceVariant
 
     /** Date of a commit as shown in the history, e.g. "18 Oct 2026, 14:03". Empty for unknown dates. */
     function formatCommitDate(date) {

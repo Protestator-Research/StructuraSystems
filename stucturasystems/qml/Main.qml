@@ -48,6 +48,47 @@ ApplicationWindow {
     property DocumentModel rightDoc: null
     property bool forceClose: false
 
+    /** Open diagram editor windows (one per document). */
+    property var _diagramWindows: []
+
+    /**
+     * Opens the graphical editor of the current document in a tab beside the document (split view), or raises its own
+     * window if it was moved into one.
+     * @param elementId block to show and edit; empty or undefined = the document's generated block
+     */
+    function openDiagramEditor(elementId) {
+        if (doc === null)
+            return
+        const blockId = elementId === undefined ? "" : elementId
+        for (const window of _diagramWindows) {
+            if (window.document === doc && window.blockElementId === blockId) {
+                window.raise()
+                window.requestActivate()
+                return
+            }
+        }
+        diagramHost.open(doc, blockId)
+    }
+
+    /** The graphical editor in a window of its own ("Open in own window" of its tab). */
+    function openDiagramWindow(document, blockId) {
+        const window = diagramWindowComponent.createObject(null, { document: document, blockElementId: blockId })
+        _diagramWindows = _diagramWindows.concat([window])
+        window.finished.connect(() => {
+            _diagramWindows = _diagramWindows.filter(other => other !== window)
+            Qt.callLater(() => window.destroy())
+        })
+        // "Show as tab": back beside the document
+        window.dockRequested.connect(() => diagramHost.open(window.document, window.blockElementId))
+        window.show()
+    }
+
+    function closeDiagramWindows() {
+        for (const window of _diagramWindows.slice())
+            window.close()
+        diagramHost.closeAll()
+    }
+
     function clampPanelWidth(w) {
         return Math.max(panelMinWidth, Math.min(panelMaxWidth, w))
     }
@@ -379,6 +420,8 @@ ApplicationWindow {
         if (!forceClose && AppController.hasUnsavedChanges()) {
             close.accepted = false
             quitDialog.openDialog()
+        } else {
+            root.closeDiagramWindows()
             return
         }
         // Flush a pending geometry store while the window is still visible.
@@ -474,6 +517,7 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+N"]; onActivated: root.newProject(false) }
     Shortcut { sequences: ["Ctrl+S"]; onActivated: root.saveCurrent() }
     Shortcut { sequences: ["F5"]; onActivated: root.parseCurrent() }
+    Shortcut { sequences: ["Ctrl+Shift+D"]; onActivated: root.openDiagramEditor() }
     Shortcut {
         sequences: ["Ctrl+W"]
         enabled: root.doc !== null
@@ -697,6 +741,8 @@ ApplicationWindow {
                                 bottomPadding: 0
                                 leftPadding: Theme.spacingM
                                 rightPadding: Theme.spacingXs
+                                // (the document of a diagram tab shown: back to the document alone)
+                                onClicked: diagramHost.current = -1
 
                                 // The tab shown on the inactive side of the split editor.
                                 readonly property bool onOtherSide: root.splitOpen && tab.document === root.otherDoc
@@ -805,6 +851,12 @@ ApplicationWindow {
                         }
                     }
 
+                    // the tabs of the diagram editors (shown beside their document)
+                    DiagramTabBar {
+                        Layout.fillHeight: true
+                        host: diagramHost
+                    }
+
                     IconToolButton {
                         iconSource: Theme.iconSplit
                         toggle: true
@@ -848,6 +900,12 @@ ApplicationWindow {
                         tip: qsTr("Parse and check (F5)")
                         enabled: root.canParse
                         onClicked: root.parseCurrent()
+                    }
+                    IconToolButton {
+                        iconSource: Theme.iconDiagram
+                        tip: qsTr("Diagram editor (Ctrl+Shift+D)")
+                        enabled: root.doc !== null
+                        onClicked: root.openDiagramEditor()
                     }
                     IconToolButton {
                         iconSource: Theme.iconCommit
@@ -948,6 +1006,7 @@ ApplicationWindow {
                                 split: root.splitOpen
                                 onActivationRequested: root.activatePane(0)
                                 onReturnRequested: AppController.returnToBranchHead()
+                                onDiagramEditorRequested: elementId => root.openDiagramEditor(elementId)
                                 onNewBranchRequested: newBranchDialog.openFor(document ? document.commitId : "")
                             }
 
@@ -956,13 +1015,31 @@ ApplicationWindow {
 
                                 SplitView.preferredWidth: splitView.width / 2
                                 SplitView.minimumWidth: 320
-                                visible: root.splitOpen
+                                visible: root.splitOpen && !diagramHost.shown
                                 document: root.rightDoc
                                 active: root.activePane === 1
                                 split: root.splitOpen
                                 onActivationRequested: root.activatePane(1)
                                 onReturnRequested: AppController.returnToBranchHead()
+                                onDiagramEditorRequested: elementId => root.openDiagramEditor(elementId)
                                 onNewBranchRequested: newBranchDialog.openFor(document ? document.commitId : "")
+                            }
+
+                            // the diagram editor of a tab, beside its document
+                            DiagramTabHost {
+                                id: diagramHost
+
+                                SplitView.preferredWidth: splitView.width / 2
+                                SplitView.minimumWidth: 480
+                                visible: shown
+                                currentDocument: root.doc
+                                onShownFor: document => {
+                                    root.closeSplit()
+                                    const index = AppController.documents.indexOfDocument(document)
+                                    if (index >= 0 && index !== AppController.currentIndex)
+                                        AppController.currentIndex = index
+                                }
+                                onWindowRequested: (document, blockElementId) => root.openDiagramWindow(document, blockElementId)
                             }
                         }
 
@@ -1195,6 +1272,11 @@ ApplicationWindow {
             root.forceClose = true
             root.close()
         }
+    }
+
+    Component {
+        id: diagramWindowComponent
+        DiagramWindow {}
     }
     AboutDialog { id: aboutDialog }
     DetailsDialog { id: detailsDialog }

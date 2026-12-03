@@ -207,6 +207,8 @@ namespace StructuraSystems::Client {
         Q_INVOKABLE void openDigitalTwinProject(int row);
 
         Q_INVOKABLE void saveCurrent();
+        /** The file a local document is saved to; empty for an online document. */
+        Q_INVOKABLE QString documentFilePath(QObject *document) const;
         /** @return true if any open document has unsaved changes. */
         [[nodiscard]] Q_INVOKABLE bool hasUnsavedChanges() const;
         /** @return true if any open local document has unsaved changes (those can be saved without a commit). */
