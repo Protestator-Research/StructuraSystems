@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.15)
 
 # Single source of truth for the version (installers, Info.plist, Windows version resource, About information).
 # Conan passes it on for "conan build . --version=<major>.<minor>.<patch>" (see conanfile.py).
-set(STRUCTURA_VERSION "2611.1.0" CACHE STRING "Version of StructuraSystems (major.minor.patch)")
+set(STRUCTURA_VERSION "2612.1.0" CACHE STRING "Version of StructuraSystems (major.minor.patch)")
 
 project(StructuraSystems VERSION ${STRUCTURA_VERSION} LANGUAGES CXX C)
 

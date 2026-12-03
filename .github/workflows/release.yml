@@ -1,7 +1,7 @@
 name: Release
 
 # Builds the installers (Windows NSIS, macOS DMG, Linux DEB + AppImage) for every push to a release branch "v<major>.<minor>.<patch>"
-# (e.g. v2611.1.0) and attaches them to a draft release "<major>.<minor>.<patch>" (tag name without the "v").
+# (e.g. v2612.1.0) and attaches them to a draft release "<major>.<minor>.<patch>" (tag name without the "v").
 # Every further push to the branch replaces the installers of the draft. Publishing the draft is a manual step.
 #
 # workflow_dispatch builds the installers of the selected ref without creating a release. It can also upload the freshly
@@ -50,7 +50,7 @@ jobs:
               release="true"
             fi
           elif [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
-            echo "::error::The branch '${branch}' starts with 'v' but is not a release branch. Release branches are named v<major>.<minor>.<patch>, e.g. v2611.1.0."
+            echo "::error::The branch '${branch}' starts with 'v' but is not a release branch. Release branches are named v<major>.<minor>.<patch>, e.g. v2612.1.0."
             exit 1
           else
             echo "Manual run on '${branch}': the default version of CMakeLists.txt is used, no release is created."

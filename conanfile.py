@@ -94,13 +94,13 @@ class CppStructuraSystemsRecipe(ConanFile):
         deps.generate()
         tc = CMakeToolchain(self)
         tc.user_presets_path = 'CMakePresets.json'
-        # "conan build . --version=2611.1.0" sets the application version. Other values (e.g. "wip" of the continuous
+        # "conan build . --version=2612.1.0" sets the application version. Other values (e.g. "wip" of the continuous
         # build) select the default version; it is always passed so that the CMake cache never keeps an older number.
         # The default is also defined in CMakeLists.txt (STRUCTURA_VERSION): keep both in sync.
         if self.version and re.match(r"^\d+\.\d+\.\d+$", str(self.version)):
             tc.cache_variables["STRUCTURA_VERSION"] = str(self.version)
         else:
-            tc.cache_variables["STRUCTURA_VERSION"] = "2611.1.0"
+            tc.cache_variables["STRUCTURA_VERSION"] = "2612.1.0"
         tc.generate()
         ms = VirtualBuildEnv(self)
         ms.generate()
