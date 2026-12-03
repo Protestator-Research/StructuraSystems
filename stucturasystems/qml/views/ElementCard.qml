@@ -337,6 +337,11 @@ Pane {
                 sourceComponent: DiagramPreview {
                     source: card.body
                     language: card.language
+                    // kept as PNG next to the document file ("Model.diagram-3.png" for the third block)
+                    imageFile: {
+                        const file = card.document ? AppController.documentFilePath(card.document) : ""
+                        return file.length > 0 ? file.replace(/\.[^./\\]*$/, "") + ".diagram-" + (card.row + 1) + ".png" : ""
+                    }
                     onOpenRequested: card.diagramEditorRequested()
                 }
             }

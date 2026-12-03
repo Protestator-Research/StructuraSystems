@@ -135,6 +135,9 @@ qt_add_qml_module(StructuraSystems
             qml/dialogs/QuitDialog.qml
             qml/dialogs/SettingsDialog.qml
             qml/diagram/DiagramWindow.qml
+            qml/diagram/DiagramEditorView.qml
+            qml/diagram/DiagramTabHost.qml
+            qml/diagram/DiagramTabBar.qml
             qml/diagram/DiagramCanvas.qml
             qml/diagram/NodeDelegate.qml
             qml/diagram/ToolPalette.qml

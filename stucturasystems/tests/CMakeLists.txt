@@ -63,8 +63,8 @@ add_executable(StructuraDiagramViewModelTests
         ViewModels/SequenceControllerTest.cpp)
 
 target_include_directories(StructuraDiagramViewModelTests PRIVATE "${DIAGRAM_VIEWMODEL_DIR}")
-# Qt6::Qml only for the QML registration macros in the headers.
-target_link_libraries(StructuraDiagramViewModelTests PRIVATE StructuraDiagramCore Qt6::Core Qt6::Qml)
+# Qt6::Qml only for the QML registration macros in the headers, Qt6::Gui for the PNG of the diagram preview.
+target_link_libraries(StructuraDiagramViewModelTests PRIVATE StructuraDiagramCore Qt6::Core Qt6::Gui Qt6::Qml)
 set_target_properties(StructuraDiagramViewModelTests PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 
 if(MSVC)

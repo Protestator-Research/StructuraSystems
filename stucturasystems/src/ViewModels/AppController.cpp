@@ -874,6 +874,13 @@ namespace StructuraSystems::Client {
             emitNotify(3, tr("Could not save %1.").arg(document->title()), baseFolder);
     }
 
+    QString AppController::documentFilePath(QObject *document) const {
+        const auto *model = qobject_cast<DocumentModel *>(document);
+        if (model == nullptr || !model->isLocalFile())
+            return {};
+        return LocalFolders.value(model->title(), Settings->workingDirectory()) + QLatin1Char('/') + model->title();
+    }
+
     bool AppController::hasUnsavedChanges() const {
         for (int i = 0; i < Documents->count(); i++) {
             const auto document = Documents->at(i);
