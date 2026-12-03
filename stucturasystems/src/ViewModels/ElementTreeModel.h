@@ -46,6 +46,10 @@ namespace StructuraSystems::Client {
         QHash<int, QByteArray> roleNames() const override;
 
         [[nodiscard]] int count() const;
+        /** The nodes as flat pre-order list, as passed to setNodes. */
+        [[nodiscard]] const QList<ElementTreeNode> &nodes() const;
+        /** The index of the node at the given position of the flat list (see nodes()), invalid for a position out of range. */
+        Q_INVOKABLE QModelIndex indexOfNode(int node) const;
 
         void setNodes(const QList<ElementTreeNode> &nodes);
         void clear();

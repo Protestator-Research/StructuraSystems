@@ -9,6 +9,8 @@ Item {
     id: view
 
     property DocumentModel document
+    /** The hits of the find widget of this side; the cards mark them. Null without a search. */
+    property DocumentSearchModel search
     /** No editing while a background job (commit, upload, parse) works on the same elements, an older commit is shown or the document is read-only. */
     readonly property bool locked: AppController.busy || (document !== null && (document.detached || document.readOnly))
     readonly property int sideMargin: Theme.spacingXl
@@ -19,12 +21,34 @@ Item {
     property int _scrollTries: 0
     property real _lastItemY: NaN
     property real _lastContentY: NaN
+    /** The row whose current search hit is to be shown once its card is in place, else -1. */
+    property int _revealRow: -1
+    /** The row the last search hit was shown in; stepping to another hit in the same row only makes the hit visible. */
+    property int _revealedRow: -1
+    /** Height at the top of the view that something floats over (the find widget); revealed rows and hits are kept below it. */
+    property real topInset: 0
+    /** The first row the user sees; the search starts there. */
+    readonly property int firstVisibleRow: Math.max(0, list.indexAt(list.contentX + 1, list.contentY + 1))
+
+    onDocumentChanged: resetReveal()
+
+    // The room for the find widget is part of the bounds of the list, so nothing is scrolled out of bounds to get below it.
+    // Opening or closing the widget does not move the content: a list that is at its top bound would follow the new bound
+    // when the room grows, so the position is put back (it is within the new bounds then). Only if the widget is closed
+    // while the list is scrolled into the room it had, the list has to move to its smaller bounds (a Flickable does not
+    // correct a position beyond its bounds by itself, it would stay there until the next flick).
+    onTopInsetChanged: {
+        const y = list.contentY
+        list.topMargin = Theme.spacingS + topInset
+        list.contentY = Math.max(y, list.originY - list.topMargin)
+    }
 
     /**
      * Scrolls to the card of the given row and highlights it for a moment. The cards have different heights that are
      * only known once their delegates exist, so the view is positioned again until the target stopped moving.
      */
     function scrollToRow(row) {
+        _revealRow = -1
         if (!document || row < 0 || row >= document.count)
             return
         _scrollRow = row
@@ -37,11 +61,73 @@ Item {
         flashTimer.restart()
     }
 
+    /**
+     * Shows the current hit of the search, which is in the given row. Another row than the last one is scrolled to and
+     * flashed like a jump from the table of contents; then, and for a hit in the same row, the hit itself is made visible
+     * (a long card is taller than the view). Waits for the card if its delegate does not exist yet.
+     */
+    function revealHit(row) {
+        if (!document || row < 0 || row >= document.count)
+            return
+        if (row !== _revealedRow || !list.itemAtIndex(row))
+            scrollToRow(row)
+        _revealedRow = row
+        _revealRow = row
+        // While the view is still moving to the card, the end of the move shows the hit.
+        if (!scrollTimer.running)
+            _showHit()
+    }
+
+    /** Forgets the row of the last hit (the search was closed or the document changed). */
+    function resetReveal() {
+        _revealRow = -1
+        _revealedRow = -1
+    }
+
+    // The card of a row, null while its delegate does not exist. (The card is the first child of the delegate.)
+    function _cardAt(row) {
+        const item = list.itemAtIndex(row)
+        return item && item.children.length > 0 ? item.children[0] as ElementCard : null
+    }
+
+    function _showHit() {
+        if (_revealRow < 0 || scrollTimer.running || !search || search.currentRow !== _revealRow)
+            return
+        const card = _cardAt(_revealRow)
+        if (!card)
+            return
+        card.showSearchHit()
+        _ensureVisible()
+    }
+
+    // Scrolls the list so that the current hit of the revealed row is in the view, with some room around it.
+    function _ensureVisible() {
+        if (_revealRow < 0 || !search || search.currentRow !== _revealRow)
+            return
+        const card = _cardAt(_revealRow)
+        const rect = card ? card.searchHitRect(list.contentItem) : null
+        if (!rect)
+            return
+        const margin = 48
+        const visibleHeight = list.height - Theme.spacingL
+        // The top of the view is covered by the find widget, the hit is kept below it.
+        const inset = topInset
+        let target = list.contentY
+        if (rect.height + 2 * margin > visibleHeight - inset || rect.y - margin < target + inset)
+            target = rect.y - margin - inset
+        else if (rect.y + rect.height + margin > target + visibleHeight)
+            target = rect.y + rect.height + margin - visibleHeight
+        const maxY = list.originY + list.contentHeight + list.bottomMargin - list.height
+        target = Math.max(list.originY - list.topMargin, Math.min(target, maxY))
+        if (target !== list.contentY)
+            list.contentY = target
+    }
+
     // Puts the card at the top of the view with a small gap.
     function _positionRow() {
         list.positionViewAtIndex(_scrollRow, ListView.Beginning)
-        if (_scrollRow > 0)
-            list.contentY -= 8
+        // The card goes below the find widget, as far as the bounds of the list (which include the room for it) allow.
+        list.contentY = Math.max(list.originY - list.topMargin, list.contentY - topInset - (_scrollRow > 0 ? 8 : 0))
     }
 
     /** Inserts a new element and opens its card in edit mode. */
@@ -69,6 +155,8 @@ Item {
                 // The flash is shown only once the card is in place.
                 if (stable)
                     flashTimer.restart()
+                // The card is in place: show the search hit in it.
+                view._showHit()
                 return
             }
             view._scrollTries++
@@ -139,6 +227,7 @@ Item {
                 elementTree: delegate.elementTree
                 elementCount: delegate.elementCount
                 document: view.document
+                search: view.search
                 tableOfContents: view.document ? view.document.tableOfContents : []
                 first: delegate.index === 0
                 last: delegate.index === list.count - 1
@@ -160,6 +249,7 @@ Item {
                 onInsertRequested: (targetRow, language) => view.insertAndEdit(targetRow, language)
                 onDeleteRequested: deleteDialog.openFor(delegate.index)
                 onTocEntryActivated: row => view.scrollToRow(row)
+                onSearchHitShown: view._ensureVisible()
             }
 
             InsertDivider {

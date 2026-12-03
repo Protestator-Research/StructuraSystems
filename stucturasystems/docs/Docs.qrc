@@ -1,5 +1,8 @@
 <RCC>
     <qresource prefix="/docs">
+        <!-- QuickstartRelease.md is the release variant of Quickstart.md without the digital twin parts.
+             Both files must be kept in sync. -->
         <file>Quickstart.md</file>
+        <file>QuickstartRelease.md</file>
     </qresource>
 </RCC>

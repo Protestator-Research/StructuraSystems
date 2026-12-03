@@ -5,8 +5,13 @@
 #include "SysMLHighlighter.h"
 #include "LanguageKeywords.h"
 
+#include <algorithm>
+#include <utility>
+
 #include <QColor>
 #include <QFont>
+#include <QList>
+#include <QMetaObject>
 #include <QSet>
 #include <QSyntaxHighlighter>
 #include <QTextCharFormat>
@@ -49,8 +54,68 @@ namespace StructuraSystems::Client {
             rehighlight();
         }
 
+        void setSyntaxEnabled(bool enabled) {
+            if (SyntaxEnabled == enabled)
+                return;
+            SyntaxEnabled = enabled;
+            rehighlight();
+        }
+
+        /** @param ranges (start, length) in the text document */
+        void setSearch(QList<std::pair<int, int>> ranges, int currentStart) {
+            std::sort(ranges.begin(), ranges.end());
+            if (Ranges == ranges && CurrentStart == currentStart)
+                return;
+            Ranges = std::move(ranges);
+            CurrentStart = currentStart;
+            rehighlight();
+        }
+
+        void setSearchColors(const QColor &match, const QColor &current, const QColor &currentText) {
+            if (MatchColor == match && CurrentColor == current && CurrentTextColor == currentText)
+                return;
+            MatchColor = match;
+            CurrentColor = current;
+            CurrentTextColor = currentText;
+            if (!Ranges.isEmpty())
+                rehighlight();
+        }
+
     protected:
         void highlightBlock(const QString &text) override {
+            if (SyntaxEnabled)
+                highlightSyntax(text);
+            else
+                setCurrentBlockState(Normal);
+            markSearchHits(text);
+        }
+
+    private:
+        /** Puts the background of the search hits on top of the syntax formats of the block. */
+        void markSearchHits(const QString &text) {
+            if (Ranges.isEmpty())
+                return;
+            const int blockStart = currentBlock().position();
+            const int blockEnd = blockStart + int(text.length());
+            // The ranges are sorted and do not overlap: skip those that end before the block.
+            auto it = std::partition_point(Ranges.begin(), Ranges.end(), [blockStart](const std::pair<int, int> &range) {
+                return range.first + range.second <= blockStart;
+            });
+            for (; it != Ranges.end() && it->first < blockEnd; ++it) {
+                const int from = qMax(it->first, blockStart);
+                const int to = qMin(it->first + it->second, blockEnd);
+                const bool current = it->first == CurrentStart;
+                for (int i = from; i < to; ++i) {
+                    QTextCharFormat merged = format(i - blockStart);
+                    merged.setBackground(current ? CurrentColor : MatchColor);
+                    if (current && CurrentTextColor.isValid())
+                        merged.setForeground(CurrentTextColor);
+                    setFormat(i - blockStart, 1, merged);
+                }
+            }
+        }
+
+        void highlightSyntax(const QString &text) {
             int pos = 0;
             const int length = text.length();
             bool lastWasDoc = false;
@@ -160,7 +225,6 @@ namespace StructuraSystems::Client {
             }
         }
 
-    private:
         static QTextCharFormat make(const QColor &color, bool bold = false, bool italic = false) {
             QTextCharFormat format;
             format.setForeground(color);
@@ -193,7 +257,13 @@ namespace StructuraSystems::Client {
         }
 
         bool Dark = false;
+        bool SyntaxEnabled = true;
         const QSet<QString> *Keywords = &sysmlKeywords();
+        QList<std::pair<int, int>> Ranges;
+        int CurrentStart = -1;
+        QColor MatchColor = QColor(255, 222, 170);
+        QColor CurrentColor = QColor(255, 183, 77);
+        QColor CurrentTextColor;
         QTextCharFormat KeywordFormat;
         QTextCharFormat TypeFormat;
         QTextCharFormat StringFormat;
@@ -223,7 +293,9 @@ namespace StructuraSystems::Client {
             auto *highlighter = new SysMLSyntaxHighlighter(TextDocument->textDocument());
             highlighter->setDark(DarkTheme);
             highlighter->setLanguage(Language);
+            highlighter->setSyntaxEnabled(HighlightSyntax);
             Highlighter = highlighter;
+            applySearch();
         }
         emit textDocumentChanged();
     }
@@ -252,5 +324,103 @@ namespace StructuraSystems::Client {
         if (Highlighter)
             static_cast<SysMLSyntaxHighlighter *>(Highlighter.data())->setLanguage(language);
         emit languageChanged();
+    }
+
+    bool SysMLHighlighter::highlightSyntax() const {
+        return HighlightSyntax;
+    }
+
+    void SysMLHighlighter::setHighlightSyntax(bool highlightSyntax) {
+        if (HighlightSyntax == highlightSyntax)
+            return;
+        HighlightSyntax = highlightSyntax;
+        if (Highlighter)
+            static_cast<SysMLSyntaxHighlighter *>(Highlighter.data())->setSyntaxEnabled(highlightSyntax);
+        emit highlightSyntaxChanged();
+    }
+
+    QVariantList SysMLHighlighter::searchRanges() const {
+        return SearchRanges;
+    }
+
+    void SysMLHighlighter::setSearchRanges(const QVariantList &searchRanges) {
+        if (SearchRanges == searchRanges)
+            return;
+        SearchRanges = searchRanges;
+        scheduleApplySearch();
+        emit searchRangesChanged();
+    }
+
+    int SysMLHighlighter::currentSearchStart() const {
+        return CurrentSearchStart;
+    }
+
+    void SysMLHighlighter::setCurrentSearchStart(int currentSearchStart) {
+        if (CurrentSearchStart == currentSearchStart)
+            return;
+        CurrentSearchStart = currentSearchStart;
+        scheduleApplySearch();
+        emit currentSearchStartChanged();
+    }
+
+    QColor SysMLHighlighter::searchColor() const {
+        return SearchColor;
+    }
+
+    void SysMLHighlighter::setSearchColor(const QColor &color) {
+        if (SearchColor == color)
+            return;
+        SearchColor = color;
+        scheduleApplySearch();
+        emit searchColorsChanged();
+    }
+
+    QColor SysMLHighlighter::currentSearchColor() const {
+        return CurrentSearchColor;
+    }
+
+    void SysMLHighlighter::setCurrentSearchColor(const QColor &color) {
+        if (CurrentSearchColor == color)
+            return;
+        CurrentSearchColor = color;
+        scheduleApplySearch();
+        emit searchColorsChanged();
+    }
+
+    QColor SysMLHighlighter::currentSearchTextColor() const {
+        return CurrentSearchTextColor;
+    }
+
+    void SysMLHighlighter::setCurrentSearchTextColor(const QColor &color) {
+        if (CurrentSearchTextColor == color)
+            return;
+        CurrentSearchTextColor = color;
+        scheduleApplySearch();
+        emit searchColorsChanged();
+    }
+
+    void SysMLHighlighter::scheduleApplySearch() {
+        if (ApplySearchPending)
+            return;
+        ApplySearchPending = true;
+        QMetaObject::invokeMethod(this, [this] {
+            ApplySearchPending = false;
+            applySearch();
+        }, Qt::QueuedConnection);
+    }
+
+    void SysMLHighlighter::applySearch() {
+        if (!Highlighter)
+            return;
+        QList<std::pair<int, int>> ranges;
+        for (const QVariant &entry : std::as_const(SearchRanges)) {
+            const auto map = entry.toMap();
+            const int length = map.value(QStringLiteral("length")).toInt();
+            if (length > 0)
+                ranges.append({map.value(QStringLiteral("start")).toInt(), length});
+        }
+        auto *highlighter = static_cast<SysMLSyntaxHighlighter *>(Highlighter.data());
+        highlighter->setSearchColors(SearchColor, CurrentSearchColor, CurrentSearchTextColor);
+        highlighter->setSearch(std::move(ranges), CurrentSearchStart);
     }
 }

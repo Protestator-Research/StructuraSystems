@@ -164,6 +164,73 @@ target_link_libraries(OnlineDocumentTests PRIVATE
 add_test(NAME OnlineDocumentTests COMMAND OnlineDocumentTests)
 set_tests_properties(OnlineDocumentTests PROPERTIES TIMEOUT 120)
 
+# The list of the open documents: the order of the entries and their last-used counter (tabs that overflow the tab bar).
+qt_add_executable(OpenDocumentsModelTests
+        tst_OpenDocumentsModel.cpp
+        ${SRC}/ViewModels/OpenDocumentsModel.cpp
+        ${SRC}/ViewModels/OpenDocumentsModel.h
+        ${SRC}/ViewModels/DocumentModel.cpp
+        ${SRC}/ViewModels/ElementTreeModel.cpp
+        ${SRC}/ViewModels/ProblemListModel.cpp
+        ${SRC}/ViewModels/CompletionEngine.cpp
+        ${SRC}/ViewModels/LanguageKeywords.cpp
+        ${SRC}/Services/CommitDelta.cpp
+        ${SRC}/Models/Libraries/CodeScanner.cpp
+        ${SRC}/Models/Libraries/DocumentWorkspace.cpp
+        ${SRC}/Models/Libraries/LibraryWorkspace.cpp
+        ${SRC}/Models/Libraries/RemoteLibraries.cpp
+        ${SRC}/Models/Libraries/WorkspaceConfig.cpp
+        ${SRC}/Models/Parser/StructuraSystemsParser.cpp
+        ${SRC}/Models/Parser/Markdown/MarkdownParser.cpp
+        ${CMARK_SOURCES})
+
+# Only the headers of QtQml are needed for the QML registration macros, see OnlineDocumentTests.
+target_include_directories(OpenDocumentsModelTests PRIVATE $<TARGET_PROPERTY:Qt6::Qml,INTERFACE_INCLUDE_DIRECTORIES>)
+
+target_link_libraries(OpenDocumentsModelTests PRIVATE
+        Qt6::Core
+        Qt6::Test
+        yaml-cpp::yaml-cpp
+        sysmllib::sysmllib)
+
+add_test(NAME OpenDocumentsModelTests COMMAND OpenDocumentsModelTests)
+set_tests_properties(OpenDocumentsModelTests PROPERTIES TIMEOUT 120)
+
+# The search in a document: the hits in the bodies and in the parsed elements (plain text logic), and the model of the hits that follows the
+# DocumentModel.
+qt_add_executable(DocumentSearchTests
+        tst_DocumentSearch.cpp
+        ${SRC}/ViewModels/DocumentSearch.cpp
+        ${SRC}/ViewModels/DocumentSearch.h
+        ${SRC}/ViewModels/DocumentSearchModel.cpp
+        ${SRC}/ViewModels/DocumentSearchModel.h
+        ${SRC}/ViewModels/DocumentModel.cpp
+        ${SRC}/ViewModels/ElementTreeModel.cpp
+        ${SRC}/ViewModels/ProblemListModel.cpp
+        ${SRC}/ViewModels/CompletionEngine.cpp
+        ${SRC}/ViewModels/LanguageKeywords.cpp
+        ${SRC}/Services/CommitDelta.cpp
+        ${SRC}/Models/Libraries/CodeScanner.cpp
+        ${SRC}/Models/Libraries/DocumentWorkspace.cpp
+        ${SRC}/Models/Libraries/LibraryWorkspace.cpp
+        ${SRC}/Models/Libraries/RemoteLibraries.cpp
+        ${SRC}/Models/Libraries/WorkspaceConfig.cpp
+        ${SRC}/Models/Parser/StructuraSystemsParser.cpp
+        ${SRC}/Models/Parser/Markdown/MarkdownParser.cpp
+        ${CMARK_SOURCES})
+
+# Only the headers of QtQml are needed for the QML registration macros, see OnlineDocumentTests.
+target_include_directories(DocumentSearchTests PRIVATE $<TARGET_PROPERTY:Qt6::Qml,INTERFACE_INCLUDE_DIRECTORIES>)
+
+target_link_libraries(DocumentSearchTests PRIVATE
+        Qt6::Core
+        Qt6::Test
+        yaml-cpp::yaml-cpp
+        sysmllib::sysmllib)
+
+add_test(NAME DocumentSearchTests COMMAND DocumentSearchTests)
+set_tests_properties(DocumentSearchTests PROPERTIES TIMEOUT 120)
+
 # The editing help of the code editor (indentation, bracket pairs, tab handling) is pure text logic.
 qt_add_executable(CodeEditAssistTests
         tst_CodeEditAssist.cpp
@@ -281,7 +348,7 @@ if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
         list(APPEND _modifications "PATH=path_list_prepend:${_qt_bin}")
     endif()
     list(REMOVE_DUPLICATES _modifications)
-    set_tests_properties(LibraryWorkspaceTests OnlineSyncTests OnlineDocumentTests CodeEditAssistTests CompletionEngineTests StandardFormatTests NameIndexStageTests PROPERTIES ENVIRONMENT_MODIFICATION "${_modifications}")
+    set_tests_properties(LibraryWorkspaceTests OnlineSyncTests OnlineDocumentTests OpenDocumentsModelTests DocumentSearchTests CodeEditAssistTests CompletionEngineTests StandardFormatTests NameIndexStageTests PROPERTIES ENVIRONMENT_MODIFICATION "${_modifications}")
 endif()
 
 
