@@ -95,7 +95,9 @@ jobs:
         run: |
           version_arg=()
           if [ -n "$VERSION" ]; then version_arg=(--version="$VERSION"); fi
-          conan build . "${version_arg[@]}" -s build_type=Release --build=missing
+          # The detected MSVC profile defaults to C++14, but Qt and ANTLR need at least C++17 (the project itself is C++20).
+          # -s:a is used because Qt is also a tool requirement (build context), so the setting must apply to all contexts.
+          conan build . "${version_arg[@]}" -s build_type=Release -s:a compiler.cppstd=20 --build=missing
       - name: clean Conan build folders
         if: ${{ !cancelled() }}
         shell: bash

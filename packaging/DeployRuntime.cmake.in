@@ -232,12 +232,15 @@ macro(structura_deploy path)
     else()
         file(COPY "${path}" DESTINATION "${_lib_dir}")
     endif()
+    if(APPLE)
+        # file(COPY) copies again whenever the timestamps differ, and install_name_tool changes the copy.
+        # A later deploy of the same library would overwrite it with the original and lose the added rpath,
+        # so the rpath is added after every copy (an already existing rpath only makes install_name_tool fail quietly).
+        structura_add_rpath("${_lib_dir}/${_deploy_name}")
+    endif()
     if(NOT _deploy_existed)
         math(EXPR _new_count "${_new_count}+1")
         list(APPEND _deployed_libraries "${path}")
-        if(APPLE)
-            structura_add_rpath("${_lib_dir}/${_deploy_name}")
-        endif()
     endif()
     endif()
 endmacro()
@@ -354,7 +357,14 @@ while(TRUE)
         if(_replacement)
             structura_deploy("${_replacement}")
         endif()
-        list(APPEND _failures "${_unresolved_name} (unresolved)")
+        # file(GET_RUNTIME_DEPENDENCIES) resolves @rpath only with the rpaths of the depending file itself, while dyld at
+        # runtime also uses the rpaths of the whole load chain (the executable has @executable_path/../Frameworks).
+        # A library that has been deployed to the lib dir is therefore found at runtime and is not a failure.
+        if(APPLE AND _unresolved_name MATCHES "^@rpath/" AND EXISTS "${_lib_dir}/${_name}")
+            message(STATUS "${_unresolved_name} is resolved at runtime through the rpath of the executable instead")
+        else()
+            list(APPEND _failures "${_unresolved_name} (unresolved)")
+        endif()
     endforeach()
 
     if(_new_count EQUAL 0)
