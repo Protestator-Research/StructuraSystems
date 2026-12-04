@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <stdexcept>
 #include <unordered_set>
 #include <utility>
 
@@ -54,6 +55,10 @@ namespace StructuraSystems::Client {
         QString elementIdString(const std::shared_ptr<KerML::Entities::Element> &element) {
             return QString::fromStdString(boost::uuids::to_string(element->getId()));
         }
+
+        void appendElementTree(const std::shared_ptr<KerML::Entities::Element> &element, int parent,
+                               std::unordered_set<const KerML::Entities::Element *> &visited,
+                               QList<ElementTreeNode> &nodes);
 
         QString yamlScalar(const YAML::Node &node, const char *key) {
             const YAML::Node value = node[key];
@@ -122,6 +127,8 @@ namespace StructuraSystems::Client {
         }
         initializeDocumentStructure();
         loadRows();
+        remergeOutline();
+        remapProblems();
     }
 
     DocumentModel::DocumentModel(std::shared_ptr<SysMLv2::REST::Project> project, std::shared_ptr<SysMLv2::REST::Commit> commit,
@@ -135,6 +142,8 @@ namespace StructuraSystems::Client {
         Outline = new ElementTreeModel(this);
         initializeDocumentStructure();
         loadRows();
+        remergeOutline();
+        remapProblems();
     }
 
     DocumentModel::~DocumentModel() {
@@ -155,14 +164,25 @@ namespace StructuraSystems::Client {
     void DocumentModel::loadRows() {
         // Membership order, not the storage order of Elements, determines the rows.
         const auto blocks = orderedDocumentBlocks(Elements);
+        const auto parsed = documentParsedSources(Elements, DocumentRoot);
         for (const auto &block : blocks) {
             Row row;
             row.Element = block;
             row.ElementTree = new ElementTreeModel(this);
+            const auto source = std::find_if(parsed.begin(), parsed.end(), [&](const auto &entry) {
+                return entry.Card == block;
+            });
+            if (source != parsed.end()) {
+                QList<ElementTreeNode> nodes;
+                std::unordered_set<const KerML::Entities::Element *> visited;
+                appendElementTree(source->Elements.front(), -1, visited, nodes);
+                row.ElementTree->setNodes(nodes);
+            }
             updateHeader(row);
             Rows.push_back(std::move(row));
         }
         rebuildTableOfContents();
+        traceInstanceElements("loadRows");
     }
 
     void DocumentModel::rebuildTableOfContents() {
@@ -240,7 +260,7 @@ namespace StructuraSystems::Client {
         const auto lower = language.trimmed().toLower();
         if (lower == "yaml")
             return QStringLiteral("YAML");
-        if (lower == "sysml" || lower == "sysmlv2" || lower == "sysmd")
+        if (lower == "sysml" || lower == "sysmlv2" || lower == "sysml v2" || lower == "sysmd")
             return QStringLiteral("SysMLv2");
         if (lower == "kerml")
             return QStringLiteral("KerML");
@@ -432,12 +452,13 @@ namespace StructuraSystems::Client {
         AutomaticStructurePending = elements.size() != originalSize;
         Elements = std::move(elements);
         DocumentRoot = std::move(root);
-        loadRows();
-        InstanceElements.clear();
         ParserProblems.clear();
-        MergeProblems.clear();   // the new rows have no trees yet
+        MergeProblems.clear();
         Outline->clear();
+        loadRows();
         endResetModel();
+        remergeOutline();
+        remapProblems();
 
         setModified(false);
         emit countChanged();
@@ -483,15 +504,25 @@ namespace StructuraSystems::Client {
         const auto previous = normalizeLanguage(QString::fromStdString(entry.Element->language()));
         if (previous == normalized)
             return;
+        const auto isCode = [](const QString &name) { return name == "SysMLv2" || name == "KerML"; };
+        const bool losesCode = isCode(previous) && !isCode(normalized);
+        if (losesCode) {
+            try {
+                removeDocumentParsedSource(Elements, DocumentRoot, entry.Element->getId());
+            } catch (const std::exception &ex) {
+                emit structureOperationFailed(QString::fromUtf8(ex.what()));
+                return;
+            }
+        }
         entry.Element->setLanguage(storedLanguage(normalized).toStdString());
         updateHeader(entry);
         markEdited(row, {LanguageRole, HeaderTitleRole, HeaderAuthorRole});
         rebuildTableOfContents();
 
         // A card that is no code any more has no problems and no element tree: keep nothing of the last parse.
-        const auto isCode = [](const QString &name) { return name == "SysMLv2" || name == "KerML"; };
-        if (isCode(previous) && !isCode(normalized))
+        if (losesCode)
             dropResultsOf(row);
+        traceInstanceElements("setLanguage");
     }
 
     void DocumentModel::dropResultsOf(int row) {
@@ -513,7 +544,14 @@ namespace StructuraSystems::Client {
 
     void DocumentModel::clearParseResults() {
         const bool hadProblems = !ParserProblems.isEmpty() || !MergeProblems.isEmpty();
-        InstanceElements.clear();
+        if (!Detached) {
+            try {
+                clearDocumentParsedSources(Elements, DocumentRoot);
+            } catch (const std::exception &ex) {
+                emit structureOperationFailed(QString::fromUtf8(ex.what()));
+                return;
+            }
+        }
         Names.reset();
         ParserProblems.clear();
         for (size_t i = 0; i < Rows.size(); i++) {
@@ -527,6 +565,7 @@ namespace StructuraSystems::Client {
         remapProblems();   // ProblemCount of the rows
         if (hadProblems)
             emit problemRowsChanged();
+        traceInstanceElements("clearParseResults");
     }
 
     const std::vector<std::shared_ptr<KerML::Entities::Element>> &DocumentModel::documentStructure() const {
@@ -538,12 +577,23 @@ namespace StructuraSystems::Client {
     }
 
     void DocumentModel::releaseDocumentElements() {
-        // Only this document's working graph is released. The parser workspace owns InstanceElements.
+        // All Elements are document-owned, including the independent parser objects.
+        // Never dispose the live parser workspace here.
         for (const auto &element : Elements)
             if (element)
                 KerML::Entities::disposeLinks(*element);
         DocumentRoot.reset();
         Elements.clear();
+    }
+
+    void DocumentModel::replaceInstanceElements(const std::vector<ParsedElementSnapshot> &snapshots) {
+        std::set<std::string> activeCards;
+        for (const auto &row : Rows) {
+            const auto language = normalizeLanguage(QString::fromStdString(row.Element->language()));
+            if (language == "SysMLv2" || language == "KerML")
+                activeCards.insert(elementIdString(row.Element).toStdString());
+        }
+        replaceDocumentParsedSources(Elements, DocumentRoot, snapshots, activeCards);
     }
 
     void DocumentModel::moveRow(int from, int to) {
@@ -566,6 +616,7 @@ namespace StructuraSystems::Client {
         followRowChange();
         setModified(true);
         emit edited();
+        traceInstanceElements("moveRow");
     }
 
     void DocumentModel::insertElement(int row, const QString &language) {
@@ -594,6 +645,7 @@ namespace StructuraSystems::Client {
         emit countChanged();
         setModified(true);
         emit edited();
+        traceInstanceElements("insertElement");
     }
 
     void DocumentModel::removeElement(int row) {
@@ -601,6 +653,8 @@ namespace StructuraSystems::Client {
             return;
 
         try {
+            // The structure service removes the card, its membership and affected
+            // parser sources together, after checking every surviving reference.
             removeDocumentBlock(Elements, DocumentRoot, std::size_t(row));
         } catch (const std::exception &ex) {
             emit structureOperationFailed(QString::fromUtf8(ex.what()));
@@ -616,6 +670,7 @@ namespace StructuraSystems::Client {
         emit countChanged();
         setModified(true);
         emit edited();
+        traceInstanceElements("removeElement");
     }
 
     QStringList DocumentModel::selectedElementIds() const {
@@ -803,6 +858,8 @@ namespace StructuraSystems::Client {
 
     ParseResult DocumentModel::runParser(const QList<ParseInput> &inputs, const QString &documentTitle,
                                          std::shared_ptr<DocumentWorkspace> workspace) {
+        if (qEnvironmentVariableIsSet("STRUCTURA_TRACE_INSTANCE_ELEMENTS"))
+            qInfo().noquote() << "[InstanceTrace] runParser" << documentTitle << "inputs=" << inputs.size();
         ParseResult result;
         // Provenance only if all inputs know their epoch and card; inputs made by hand yield a result that is never stale.
         if (!inputs.isEmpty() && std::all_of(inputs.begin(), inputs.end(), [&inputs](const ParseInput &input) {
@@ -824,12 +881,32 @@ namespace StructuraSystems::Client {
         }
 
         try {
-            // The element trees are made while the workspace is locked: afterwards another thread may recycle the workspace and
-            // take the model apart. Only plain data (and shared_ptrs, which are read on the GUI thread while the document is
-            // open) leave this function.
+            // Capture only plain data while the workspace is locked. In particular, no
+            // shared_ptr into a parser graph may survive this callback in ParseResult.
             auto resolved = workspace->update(sources, documentTitle, [&result, &idOfRow](const WorkspaceRow &row) {
-                for (const auto &element : row.Elements)
-                    result.InstanceElements.push_back(element);
+                if (!row.HasSyntaxErrors && result.InstanceSnapshotError.isEmpty()) {
+                    try {
+                        QSet<QString> seen;
+                        const auto capture = [&](const std::shared_ptr<KerML::Entities::Element> &element) {
+                            if (!element)
+                                return;
+                            const auto id = elementIdString(element);
+                            if (seen.contains(id))
+                                return;
+                            seen.insert(id);
+                            result.InstanceElements.push_back({idOfRow.value(row.Row).toStdString(), id.toStdString(), element->serializeToJson()});
+                        };
+                        // The source root may not be included in WorkspaceRow::Elements.
+                        capture(row.Root);
+                        for (const auto &element : row.Elements)
+                            capture(element);
+                    } catch (const std::exception &ex) {
+                        result.InstanceElements.clear();
+                        result.InstanceSnapshotError = QString::fromUtf8(ex.what());
+                        if (result.InstanceSnapshotError.isEmpty())
+                            result.InstanceSnapshotError = QStringLiteral("Could not serialize the parsed model.");
+                    }
+                }
 
                 if (!row.HasSyntaxErrors) {
                     const std::shared_ptr<KerML::Entities::Element> root =
@@ -857,6 +934,8 @@ namespace StructuraSystems::Client {
                 result.Problems.append(problem);
             }
         } catch (const std::exception &ex) {
+            result.InstanceElements.clear();
+            result.InstanceSnapshotError = QStringLiteral("The parser did not complete the snapshot.");
             Problem problem;
             problem.Message = QString::fromUtf8(ex.what());
             problem.DocumentTitle = documentTitle;
@@ -917,8 +996,26 @@ namespace StructuraSystems::Client {
         if (result.HasProvenance && (result.Epoch != ContentEpoch || result.Fingerprint != fingerprintOf(parseInputs())))
             return false;   // computed from other content: attaching it to the current cards would be wrong
 
-        // Previous errors and instance elements are replaced, not accumulated.
-        InstanceElements = std::move(result.InstanceElements);
+        // The parser result is independent of the workspace. A detached commit is
+        // read-only; a failed snapshot or pending remote resolution must never delete
+        // previously published objects.
+        QString snapshotError = result.InstanceSnapshotError;
+        if (!Detached && !result.NeedsRemoteDownload && snapshotError.isEmpty()) {
+            try {
+                replaceInstanceElements(result.InstanceElements);
+            } catch (const std::exception &ex) {
+                snapshotError = QString::fromUtf8(ex.what());
+                if (snapshotError.isEmpty())
+                    snapshotError = QStringLiteral("Could not restore the parsed model.");
+            }
+        }
+        if (!snapshotError.isEmpty()) {
+            Problem problem;
+            problem.Message = tr("The parsed model could not be replaced: %1").arg(snapshotError);
+            problem.DocumentTitle = title();
+            problem.Severity = 2;
+            result.Problems.append(std::move(problem));
+        }
         ParserProblems = std::move(result.Problems);
         Names = std::move(result.Names);
 
@@ -934,6 +1031,7 @@ namespace StructuraSystems::Client {
         remergeOutline();   // from the trees just set; problemsChanged below covers the merge warnings
         remapProblems();    // rows and counts of all problems, after the merge
         emit problemsChanged();
+        traceInstanceElements("applyParseResult");
         return true;
     }
 
@@ -1056,17 +1154,56 @@ namespace StructuraSystems::Client {
         return Names;
     }
 
-    const std::vector<std::shared_ptr<KerML::Entities::Element>> &DocumentModel::instanceElements() const {
-        return InstanceElements;
+    std::vector<std::shared_ptr<KerML::Entities::Element>> DocumentModel::instanceElementsForCard(const QString &cardId) const {
+        for (const auto &source : documentParsedSources(Elements, DocumentRoot))
+            if (elementIdString(source.Card) == cardId)
+                return source.Elements;
+        return {};
+    }
+
+    std::vector<std::shared_ptr<KerML::Entities::Element>> DocumentModel::instanceElements() const {
+        std::vector<std::shared_ptr<KerML::Entities::Element>> result;
+        for (const auto &source : documentParsedSources(Elements, DocumentRoot))
+            result.insert(result.end(), source.Elements.begin(), source.Elements.end());
+        return result;
+    }
+
+    void DocumentModel::traceInstanceElements(const char *event) const {
+        if (!qEnvironmentVariableIsSet("STRUCTURA_TRACE_INSTANCE_ELEMENTS"))
+            return;
+        qInfo().noquote() << "[InstanceTrace]" << event << title()
+                          << "commit=" << commitId() << "all=" << Elements.size()
+                          << "semantic=" << instanceElements().size() << "modified=" << Modified;
+        for (std::size_t i = 0; i < Rows.size(); ++i) {
+            const auto &row = Rows[i];
+            const auto id = elementIdString(row.Element);
+            const auto parsed = instanceElementsForCard(id);
+            qInfo().noquote() << "[InstanceTrace] row=" << i << "card=" << id
+                              << "language=" << QString::fromStdString(row.Element->language())
+                              << "semantic=" << parsed.size()
+                              << "outline=" << (row.ElementTree ? row.ElementTree->count() : 0);
+            for (const auto &element : parsed)
+                qInfo().noquote() << "[InstanceTrace]   id=" << elementIdString(element)
+                                  << "type=" << QString::fromStdString(element->getType())
+                                  << "name=" << QString::fromStdString(element->declaredName().value_or(""))
+                                  << "object=" << QString::number(static_cast<qulonglong>(reinterpret_cast<quintptr>(element.get())), 16);
+        }
     }
 
     CommitDelta DocumentModel::commitDelta(const std::vector<std::shared_ptr<KerML::Entities::Element>> &base,
                                            bool includeAutomaticStructure) const {
-        // Opening a legacy project is not a user edit. An explicit publication (or
-        // an initial upload) may include the initialization along with the real changes.
-        if (IsOnline && AutomaticStructurePending && !Modified && !includeAutomaticStructure)
+        // Opening a legacy project is not a user edit. A parsed model or an explicit
+        // publication may include initialization along with the actual graph changes.
+        if (Detached)
             return {};
-        return computeCommitDelta(base, Elements);
+        if (IsOnline && AutomaticStructurePending && !Modified && !includeAutomaticStructure && instanceElements().empty())
+            return {};
+        auto delta = computeCommitDelta(base, Elements);
+        if (qEnvironmentVariableIsSet("STRUCTURA_TRACE_INSTANCE_ELEMENTS"))
+            qInfo().noquote() << "[InstanceTrace] commitDelta" << title()
+                              << "created=" << delta.Created << "updated=" << delta.Updated
+                              << "deleted=" << delta.Deleted << "semantic=" << instanceElements().size();
+        return delta;
     }
 
     void DocumentModel::applyCommit(std::shared_ptr<SysMLv2::REST::Commit> commit) {
@@ -1075,6 +1212,7 @@ namespace StructuraSystems::Client {
         if (IsOnline && !IsLocalFile)
             setModified(false);
         emit identityChanged();
+        traceInstanceElements("applyCommit");
     }
 
     void DocumentModel::applyUpload(std::shared_ptr<SysMLv2::REST::Project> project, std::shared_ptr<SysMLv2::REST::Commit> commit) {

@@ -6,6 +6,9 @@
 #define STRUCTURASYSTEMS_DOCUMENTMODEL_H
 
 #include <memory>
+#include <string>
+#include <QHash>
+#include <QSet>
 #include <vector>
 #include <QAbstractListModel>
 #include <QByteArray>
@@ -16,6 +19,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include "../Services/CommitDelta.h"
+#include "../Services/DocumentStructure.h"
 #include "ElementTreeModel.h"
 #include "ProblemListModel.h"
 
@@ -58,12 +62,8 @@ namespace StructuraSystems::Client {
         /** Problem::ElementId is set for the problems of a card (empty: the whole document); Problem::Row is only set by applyParseResult. */
         QList<Problem> Problems;
         QHash<QString, QList<ElementTreeNode>> ElementTrees;   ///< Root namespace and its owned elements per ParseInput::ElementId, only for error-free rows
-        /**
-         * The elements of the parsed texts. They are only counted and kept while the document is open; the model of a closed
-         * document is taken apart when its workspace is recycled, so it must not be walked after that. (The element trees
-         * above are plain data, made while the workspace was locked.)
-         */
-        std::vector<std::shared_ptr<KerML::Entities::Element>> InstanceElements;
+        /** Serialized document-source elements only (including their roots), never library objects. */
+        std::vector<ParsedElementSnapshot> InstanceElements;
         /** Names are unresolved and the libraries of the project usages on the server are not downloaded yet (see DocumentWorkspace). */
         bool NeedsRemoteDownload = false;
         /** The names of the model (libraries and document) for the code completion, a snapshot of plain data. Null if there is none. */
@@ -76,6 +76,8 @@ namespace StructuraSystems::Client {
          * cards does not matter. The cards refer to each other, so the result is only valid for exactly this set of cards.
          */
         QList<QByteArray> Fingerprint;
+        /** A snapshot failure must not prevent the plain-data outline and diagnostics from being applied. */
+        QString InstanceSnapshotError;
     };
 
     /**
@@ -187,8 +189,8 @@ namespace StructuraSystems::Client {
         [[nodiscard]] std::shared_ptr<SysMLv2::REST::Project> getProject() const;
         [[nodiscard]] std::shared_ptr<SysMLv2::REST::Commit> getCommit() const;
 
-        /** All document elements, including the root package and its memberships.
-         * The vector is not ordered by row; use the root's ordered relationships.
+        /** All document elements, including the root package, memberships, parsed source dependencies and semantic elements.
+         * The vector is not ordered by row; use the root's ordered relationships or instanceElements().
          * References are valid only while this document owns the graph.
          */
         [[nodiscard]] const std::vector<std::shared_ptr<KerML::Entities::Element>> &documentStructure() const;
@@ -269,7 +271,14 @@ namespace StructuraSystems::Client {
          * while the document is parsed again. Null before the first parse.
          */
         [[nodiscard]] std::shared_ptr<const NameIndex> nameIndex() const;
-        [[nodiscard]] const std::vector<std::shared_ptr<KerML::Entities::Element>> &instanceElements() const;
+        /** Persistable parsed elements in current card order, derived from Elements, not a second owned graph.
+         *  Removing a code source or converting it to text invalidates its preview and
+         *  the previews of dependent sources, not those of independent cards.
+         *  Returned pointers are valid only while their source graph is retained by this document.
+         */
+        [[nodiscard]] std::vector<std::shared_ptr<KerML::Entities::Element>> instanceElements() const;
+        /** Parsed elements of a particular TextualRepresentation, identified by its UUID. */
+        [[nodiscard]] std::vector<std::shared_ptr<KerML::Entities::Element>> instanceElementsForCard(const QString &cardId) const;
 
         /**
          * First half of a commit (GUI thread): the changes between the state of the branch on the server and this document.
@@ -346,6 +355,10 @@ namespace StructuraSystems::Client {
         void initializeDocumentStructure();
         /** Releases the document-owned graph, not the parser workspace or the server base. */
         void releaseDocumentElements();
+        /** Applies worker-thread snapshots through the document structure service. */
+        void replaceInstanceElements(const std::vector<ParsedElementSnapshot> &snapshots);
+        /** Opt-in diagnostic of the actual semantic graph, not the cached outline. */
+        void traceInstanceElements(const char *event) const;
         void rebuildTableOfContents();
         void setModified(bool modified);
         void markEdited(int row, const QList<int> &roles);
@@ -379,7 +392,6 @@ namespace StructuraSystems::Client {
         std::shared_ptr<LibraryWorkspace> Libraries;
         QString OwnFile;
         std::shared_ptr<RemoteLibraries> Remote;
-        std::vector<std::shared_ptr<KerML::Entities::Element>> InstanceElements;
         QList<Problem> ParserProblems;
         QList<Problem> MergeProblems;     ///< Derived from the trees by remergeOutline, never kept across a change
         ElementTreeModel *Outline = nullptr;   ///< Owned by the DocumentModel (QObject parent)
