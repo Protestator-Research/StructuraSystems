@@ -4,18 +4,22 @@
 //
 
 #include <memory>
+#include <set>
+#include <stdexcept>
 #include <utility>
 #include <string>
 #include <vector>
 
 #include <boost/uuid/random_generator.hpp>
 #include <boost/uuid/uuid_io.hpp>
+#include <kerml/root/dependencies/Dependency.h>
 #include <kerml/root/elements/Element.h>
 #include <kerml/root/elements/Relationship.h>
 #include <kerml/root/namespaces/Namespace.h>
 #include <nlohmann/json.hpp>
 #include <sysml/model/ElementFactory.h>
 #include <sysmlv2/rest/entities/Commit.h>
+#include <sysmlv2/rest/entities/CommitRequest.h>
 #include <sysmlv2/rest/entities/Project.h>
 #include <sysmlv2/rest/serialization/SysMLv2Deserializer.h>
 
@@ -57,6 +61,236 @@ namespace {
         auto library = std::make_shared<std::vector<StandardSource>>();
         library->push_back({"Lib.sysml", "library package Lib { part def Base; attribute def Num; }", false});
         return std::make_shared<DocumentWorkspace>(nullptr, QString(), library);
+    }
+
+    using SemanticElement = KerML::Entities::Element;
+    using SemanticGraph = std::vector<std::shared_ptr<SemanticElement>>;
+
+    /** Independent test graph; break cycles even when an assertion fails. */
+    struct ScopedSemanticGraph {
+        SemanticGraph Elements;
+        ~ScopedSemanticGraph() {
+            for (const auto &element : Elements)
+                if (element)
+                    KerML::Entities::disposeLinks(*element);
+        }
+    };
+
+    std::shared_ptr<SemanticElement> byId(const SemanticGraph &elements, const boost::uuids::uuid &id) {
+        for (const auto &element : elements)
+            if (element && element->getId() == id)
+                return element;
+        return nullptr;
+    }
+
+    /** Test that ownership, without following imports or other external references, identifies a source graph. */
+    std::set<boost::uuids::uuid> ownedIds(const std::shared_ptr<SemanticElement> &root) {
+        std::set<boost::uuids::uuid> visited;
+        SemanticGraph pending{root};
+        while (!pending.empty()) {
+            auto element = std::move(pending.back());
+            pending.pop_back();
+            if (!element || !visited.insert(element->getId()).second)
+                continue;
+            for (const auto &owned : element->ownedElements())
+                pending.push_back(owned);
+            for (const auto &relationship : element->ownedRelationship())
+                pending.push_back(relationship);
+            if (const auto relationship = std::dynamic_pointer_cast<KerML::Entities::Relationship>(element))
+                for (const auto &owned : relationship->ownedRelatedElement())
+                    pending.push_back(owned);
+        }
+        return visited;
+    }
+
+    std::shared_ptr<SysMLv2::REST::Project> project();
+
+    /** Probe source provenance using actual Dependency objects and commit payloads, without a network request. */
+    void checkSemanticDependencyRoundTrip() {
+        using namespace KerML::Entities;
+        constexpr auto marker = "StructuraParsedSource";
+        DocumentModel document(project(), nullptr, SemanticGraph{});
+        document.insertElement(0, QStringLiteral("SysMLv2"));
+        document.setBody(0, QStringLiteral("package First { part def A; }"));
+        document.insertElement(1, QStringLiteral("SysMLv2"));
+        document.setBody(1, QStringLiteral("package Second { part def B; }"));
+        const auto cards = document.parseInputs();
+        QCOMPARE(cards.size(), qsizetype(2));
+        auto parsed = DocumentModel::runParser(cards, "DependencyRoundTrip", smallWorkspace());
+        QVERIFY2(parsed.InstanceSnapshotError.isEmpty(), qPrintable(parsed.InstanceSnapshotError));
+        QVERIFY(document.applyParseResult(std::move(parsed)));
+
+        std::vector<std::string> jsons;
+        for (const auto &element : document.documentStructure())
+            jsons.push_back(element->serializeToJson());
+        ScopedSemanticGraph candidate{SysMLv2::Entities::createElementsFromJson(jsons)};
+        QCOMPARE(candidate.Elements.size(), document.documentStructure().size());
+        const auto docRoot = byId(candidate.Elements, document.documentRoot()->getId());
+        QVERIFY(docRoot);
+        const auto originalRelationships = docRoot->ownedRelationship();
+        struct Binding {
+            boost::uuids::uuid Card;
+            boost::uuids::uuid Root;
+            boost::uuids::uuid Link;
+            boost::uuids::uuid Membership;
+            std::set<boost::uuids::uuid> Owned;
+        };
+        std::vector<Binding> bindings;
+        for (const auto &card : cards) {
+            const auto source = document.instanceElementsForCard(card.ElementId);
+            QVERIFY(!source.empty());
+            const auto root = source.front(); // runParser captures WorkspaceRow::Root first
+            QVERIFY(std::dynamic_pointer_cast<Namespace>(root));
+            QVERIFY(!root->owner());
+            QVERIFY(!root->owningRelationship());
+            std::set<boost::uuids::uuid> expected;
+            for (const auto &element : source)
+                expected.insert(element->getId());
+            QVERIFY2(ownedIds(root) == expected, "Ownership alone cannot reconstruct the source graph.");
+            const auto cardObject = std::find_if(candidate.Elements.begin(), candidate.Elements.end(), [&](const auto &element) {
+                return element && QString::fromStdString(boost::uuids::to_string(element->getId())) == card.ElementId;
+            });
+            QVERIFY(cardObject != candidate.Elements.end());
+            const auto block = std::dynamic_pointer_cast<TextualRepresentation>(*cardObject);
+            const auto parsedRoot = byId(candidate.Elements, root->getId());
+            QVERIFY(block && parsedRoot);
+            const auto owner = block->owner();
+            const auto membership = block->owningRelationship();
+            QVERIFY(owner == docRoot && membership);
+            QVERIFY(!parsedRoot->owner() && !parsedRoot->owningRelationship());
+            // The productive service created this link, not the test.
+            const auto sources = documentParsedSources(candidate.Elements, docRoot);
+            const auto sourceLink = std::find_if(sources.begin(), sources.end(), [&](const auto &entry) {
+                return entry.Card == block;
+            });
+            QVERIFY(sourceLink != sources.end());
+            auto link = std::dynamic_pointer_cast<Dependency>(sourceLink->Link);
+            QVERIFY(link);
+            QVERIFY(link->client() == SemanticGraph{parsedRoot});
+            QVERIFY(link->supplier() == SemanticGraph{block});
+            QVERIFY(block->owner() == owner);
+            QVERIFY(block->owningRelationship() == membership);
+            QVERIFY(!parsedRoot->owner() && !parsedRoot->owningRelationship());
+            QVERIFY(docRoot->ownedRelationship() == originalRelationships);
+            const auto serialized = json::parse(link->serializeToJson());
+            QVERIFY(serialized.at("@type") == "Dependency");
+            QVERIFY(serialized.at("declaredName") == marker);
+            for (const auto *key : {"client", "source"}) {
+                QVERIFY(serialized.contains(key) && serialized.at(key).is_array());
+                QCOMPARE(serialized.at(key).size(), std::size_t(1));
+                QVERIFY(serialized.at(key).at(0).at("@id") == boost::uuids::to_string(parsedRoot->getId()));
+            }
+            for (const auto *key : {"supplier", "target"}) {
+                QVERIFY(serialized.contains(key) && serialized.at(key).is_array());
+                QCOMPARE(serialized.at(key).size(), std::size_t(1));
+                QVERIFY(serialized.at(key).at(0).at("@id") == boost::uuids::to_string(block->getId()));
+            }
+            bindings.push_back({block->getId(), parsedRoot->getId(), link->getId(), membership->getId(), std::move(expected)});
+        }
+        QCOMPARE(documentParsedSources(candidate.Elements, docRoot).size(), bindings.size());
+
+        // The real commit-payload serializer; no network request or server write.
+        const auto delta = document.commitDelta({}, true);
+        QCOMPARE(delta.Created, static_cast<int>(candidate.Elements.size()));
+        QCOMPARE(delta.Updated + delta.Deleted, 0);
+        const auto request = json::parse(buildCommitRequest("Dependency round-trip probe", delta)->serializeToJson());
+        QVERIFY(request.contains("change") && request.at("change").is_array());
+        QCOMPARE(request.at("change").size(), candidate.Elements.size());
+        json response = json::array();
+        for (const auto &change : request.at("change")) {
+            QVERIFY(change.contains("payload") && change.at("payload").is_object());
+            response.push_back(change.at("payload"));
+        }
+        std::reverse(response.begin(), response.end());
+        ScopedSemanticGraph restored;
+        for (const auto &entity : SysMLv2::SysMLv2Deserializer::deserializeJsonArray(response.dump())) {
+            const auto element = std::dynamic_pointer_cast<Element>(entity);
+            QVERIFY(element);
+            restored.Elements.push_back(element);
+        }
+        QCOMPARE(restored.Elements.size(), candidate.Elements.size());
+        const auto restoredDocRoot = byId(restored.Elements, docRoot->getId());
+        QVERIFY(restoredDocRoot);
+        std::vector<std::string> warnings;
+        const auto ordered = orderedDocumentBlocks(restored.Elements, &warnings);
+        QVERIFY(warnings.empty());
+        QCOMPARE(ordered.size(), bindings.size());
+        for (std::size_t i = 0; i < bindings.size(); ++i) {
+            const auto &binding = bindings[i];
+            const auto block = std::dynamic_pointer_cast<TextualRepresentation>(byId(restored.Elements, binding.Card));
+            const auto root = byId(restored.Elements, binding.Root);
+            const auto link = std::dynamic_pointer_cast<Dependency>(byId(restored.Elements, binding.Link));
+            QVERIFY(block && root && link);
+            QVERIFY(link->declaredName().value_or("") == marker);
+            QVERIFY(link->client() == SemanticGraph{root});
+            QVERIFY(link->supplier() == SemanticGraph{block});
+            QVERIFY(block->owner() == restoredDocRoot);
+            QVERIFY(block->owningRelationship() == byId(restored.Elements, binding.Membership));
+            QVERIFY(!root->owner() && !root->owningRelationship());
+            QVERIFY(ownedIds(root) == binding.Owned);
+            QVERIFY(ordered[i] == block);
+        }
+
+        // A second independent download represents the server base. Opening a
+        // published graph restores the source associations without a parser run.
+        ScopedSemanticGraph base;
+        for (const auto &entity : SysMLv2::SysMLv2Deserializer::deserializeJsonArray(response.dump())) {
+            auto element = std::dynamic_pointer_cast<Element>(entity);
+            QVERIFY(element);
+            base.Elements.push_back(element);
+        }
+        auto commit = std::make_shared<SysMLv2::REST::Commit>(
+            json({{"@id", newId()}, {"@type", "Commit"}}).dump());
+        DocumentModel reopened(project(), commit, std::exchange(restored.Elements, SemanticGraph{}));
+        QVERIFY(!reopened.modified());
+        QVERIFY(reopened.commitDelta(base.Elements).empty());
+        QCOMPARE(reopened.rowCount(), 2);
+        QVERIFY(reopened.data(reopened.index(0), DocumentModel::ElementCountRole).toInt() > 0);
+        QVERIFY(reopened.data(reopened.index(1), DocumentModel::ElementCountRole).toInt() > 0);
+        const auto first = reopened.instanceElementsForCard(cards[0].ElementId);
+        const auto second = reopened.instanceElementsForCard(cards[1].ElementId);
+        QCOMPARE(first.size(), bindings[0].Owned.size());
+        QCOMPARE(second.size(), bindings[1].Owned.size());
+        // Move only the memberships; source associations follow the same card UUIDs.
+        reopened.moveRow(1, 0);
+        const auto moved = orderedDocumentBlocks(reopened.documentStructure());
+        QCOMPARE(moved.size(), std::size_t(2));
+        QVERIFY(moved[0]->getId() == bindings[1].Card);
+        QVERIFY(moved[1]->getId() == bindings[0].Card);
+        QVERIFY(reopened.instanceElementsForCard(cards[0].ElementId) == first);
+        QVERIFY(reopened.instanceElementsForCard(cards[1].ElementId) == second);
+        const auto movedDelta = reopened.commitDelta(base.Elements);
+        QCOMPARE(movedDelta.Created, 0);
+        QCOMPARE(movedDelta.Deleted, 0);
+        QCOMPARE(movedDelta.Updated, 1);
+        const auto secondLink = std::dynamic_pointer_cast<Dependency>(byId(reopened.documentStructure(), bindings[1].Link));
+        QVERIFY(secondLink);
+        const auto remainingJson = secondLink->serializeToJson();
+        // The real DocumentModel deletion removes its Dependency and owned graph.
+        reopened.removeElement(1);
+        QCOMPARE(reopened.rowCount(), 1);
+        QVERIFY(reopened.instanceElementsForCard(cards[0].ElementId).empty());
+        QVERIFY(reopened.instanceElementsForCard(cards[1].ElementId) == second);
+        auto removed = bindings[0].Owned;
+        removed.insert(bindings[0].Link);
+        removed.insert(bindings[0].Card);
+        removed.insert(bindings[0].Membership);
+        for (const auto &id : removed)
+            QVERIFY(!byId(reopened.documentStructure(), id));
+        QVERIFY(byId(reopened.documentStructure(), bindings[1].Link) == secondLink);
+        QVERIFY(secondLink->serializeToJson() == remainingJson);
+        const auto deletion = reopened.commitDelta(base.Elements);
+        QCOMPARE(deletion.Created, 0);
+        QCOMPARE(deletion.Updated, 1);
+        QCOMPARE(deletion.Deleted, static_cast<int>(removed.size()));
+        const auto deleteRequest = json::parse(buildCommitRequest("Remove a source", deletion)->serializeToJson());
+        QCOMPARE(deleteRequest.at("change").size(), removed.size() + 1);
+        // Applying the remaining graph as a fresh base is a no-op, not another migration.
+        std::vector<std::string> remaining;
+        for (const auto &element : reopened.documentStructure())
+            remaining.push_back(element->serializeToJson());
+        ScopedSemanticGraph afterDelete{SysMLv2::Entities::createElementsFromJson(remaining)};
+        QVERIFY(reopened.commitDelta(afterDelete.Elements).empty());
     }
 
     const NameEntry *findName(const NameIndex &index, const QString &qualifiedName) {
@@ -508,6 +742,276 @@ private slots:
         QCOMPARE(document.commitDelta({}).Created, 1); // explicit upload of an empty document
         document.insertElement(0, QStringLiteral("Markdown"));
         QCOMPARE(document.commitDelta({}).Created, 3);
+    }
+
+    /** Parser elements are document-owned, linked by Dependency and included in an explicit commit. */
+    void parsedElementsFollowCardsWithoutReparse() {
+        using namespace KerML::Entities;
+        DocumentModel document(project(), nullptr, std::vector<std::shared_ptr<Element>>{});
+        document.insertElement(0, QStringLiteral("SysMLv2"));
+        document.setBody(0, QStringLiteral("package First { part def A; }"));
+        document.insertElement(1, QStringLiteral("SysMLv2"));
+        document.setBody(1, QStringLiteral("package Second { part def B; }"));
+        const auto firstId = document.data(document.index(0), DocumentModel::ElementIdRole).toString();
+        const auto secondId = document.data(document.index(1), DocumentModel::ElementIdRole).toString();
+        const auto persistentCount = document.documentStructure().size();
+        const auto before = document.commitDelta({}, true);
+        const auto workspace = smallWorkspace();
+        const auto result = DocumentModel::runParser(document.parseInputs(), "Test", workspace);
+        QVERIFY2(result.InstanceSnapshotError.isEmpty(), qPrintable(result.InstanceSnapshotError));
+        QVERIFY(!result.InstanceElements.empty());
+        // The parse result must remain usable even after the workspace has taken its model apart.
+        workspace->recycle();
+        QVERIFY(document.applyParseResult(result));
+        const auto first = document.instanceElementsForCard(firstId);
+        const auto second = document.instanceElementsForCard(secondId);
+        QVERIFY(!first.empty());
+        QVERIFY(!second.empty());
+        QCOMPARE(document.documentStructure().size(), persistentCount + first.size() + second.size() + 2);
+        const auto hasName = [](const auto &elements, const std::string &name) {
+            return std::any_of(elements.begin(), elements.end(), [&](const auto &element) {
+                return element->declaredName().value_or("") == name;
+            });
+        };
+        QVERIFY(hasName(first, "A"));
+        QVERIFY(hasName(second, "B"));
+        QVERIFY(!hasName(first, "Base"));   // the standard library is not copied
+        for (const auto &element : document.instanceElements()) {
+            const auto &all = document.documentStructure();
+            QVERIFY(std::find(all.begin(), all.end(), element) != all.end());
+        }
+        const auto after = document.commitDelta({}, true);
+        QCOMPARE(after.Created, before.Created + static_cast<int>(first.size() + second.size()) + 2);
+        QCOMPARE(after.Updated, before.Updated);
+        QCOMPARE(after.Deleted, before.Deleted);
+
+        document.moveRow(1, 0);
+        QVERIFY(document.instanceElementsForCard(firstId) == first);
+        QVERIFY(document.instanceElementsForCard(secondId) == second);
+        auto expected = second;
+        expected.insert(expected.end(), first.begin(), first.end());
+        QVERIFY(document.instanceElements() == expected);
+
+        // Deleting an independent card keeps the remaining objects and their links.
+        std::vector<std::string> firstJson;
+        for (const auto &element : first)
+            firstJson.push_back(element->serializeToJson());
+        document.removeElement(0);
+        QCOMPARE(document.rowCount(), 1);
+        QVERIFY(document.instanceElementsForCard(secondId).empty());
+        QVERIFY(document.instanceElementsForCard(firstId) == first);
+        QVERIFY(document.instanceElements() == first);
+        QCOMPARE(document.documentStructure().size(), std::size_t(3) + first.size() + 1);
+        QCOMPARE(document.commitDelta({}, true).Created, 4 + static_cast<int>(first.size())); // includes the remaining dependency and graph
+        for (std::size_t i = 0; i < first.size(); ++i)
+            QVERIFY(first[i]->serializeToJson() == firstJson[i]);
+        for (const auto &element : second) {
+            const auto &all = document.documentStructure();
+            QVERIFY(std::find(all.begin(), all.end(), element) == all.end());
+        }
+        // The last source becoming text leaves only the root, membership and text.
+        document.setLanguage(0, QStringLiteral("Markdown"));
+        QVERIFY(document.instanceElements().empty());
+        QCOMPARE(document.documentStructure().size(), std::size_t(3));
+    }
+
+    /** Source deletion invalidates only the source and its transitive semantic dependents. */
+    void deletingReferencedSourcePreservesIndependentCards() {
+        using namespace KerML::Entities;
+        DocumentModel document(project(), nullptr, std::vector<std::shared_ptr<Element>>{});
+        const QStringList bodies{
+            QStringLiteral("package Source { part def A; }"),
+            QStringLiteral("package Uses { part def B :> Source::A; }"),
+            QStringLiteral("package Chain { part def C :> Uses::B; }"),
+            QStringLiteral("package Independent { part def D; }")};
+        QStringList ids;
+        for (int i = 0; i < bodies.size(); ++i) {
+            document.insertElement(i, QStringLiteral("SysMLv2"));
+            document.setBody(i, bodies.at(i));
+            ids.append(document.data(document.index(i), DocumentModel::ElementIdRole).toString());
+        }
+        const auto result = DocumentModel::runParser(document.parseInputs(), "Test", smallWorkspace());
+        QVERIFY2(result.InstanceSnapshotError.isEmpty(), qPrintable(result.InstanceSnapshotError));
+        QVERIFY(document.applyParseResult(result));
+        const auto source = document.instanceElementsForCard(ids[0]);
+        const auto uses = document.instanceElementsForCard(ids[1]);
+        const auto chain = document.instanceElementsForCard(ids[2]);
+        const auto independent = document.instanceElementsForCard(ids[3]);
+        QVERIFY(!source.empty() && !uses.empty() && !chain.empty() && !independent.empty());
+        // Ensure that the actual serialized model contains the cross-card references;
+        // otherwise this test would not exercise the dependency handling.
+        const auto references = [](const auto &from, const auto &to) {
+            for (const auto &element : from) {
+                const auto serialized = element->serializeToJson();
+                for (const auto &target : to)
+                    if (serialized.find("\"" + boost::uuids::to_string(target->getId()) + "\"") != std::string::npos)
+                        return true;
+            }
+            return false;
+        };
+        QVERIFY(references(uses, source));
+        QVERIFY(references(chain, uses));
+        QVERIFY(!references(independent, source));
+        QVERIFY(!references(independent, uses));
+        QVERIFY(!references(independent, chain));
+
+        std::vector<std::string> independentJson;
+        for (const auto &element : independent)
+            independentJson.push_back(element->serializeToJson());
+        std::vector<std::string> publishedJson;
+        for (const auto &element : document.documentStructure())
+            publishedJson.push_back(element->serializeToJson());
+        ScopedSemanticGraph published{SysMLv2::Entities::createElementsFromJson(publishedJson)};
+        document.removeElement(0);
+        QCOMPARE(document.rowCount(), 3);  // the other textual cards are not deleted
+        QVERIFY(document.instanceElementsForCard(ids[0]).empty());
+        QVERIFY(document.instanceElementsForCard(ids[1]).empty());
+        QVERIFY(document.instanceElementsForCard(ids[2]).empty());
+        QVERIFY(document.instanceElementsForCard(ids[3]) == independent);
+        QVERIFY(document.instanceElements() == independent);
+        QCOMPARE(document.documentStructure().size(), std::size_t(7) + independent.size() + 1);
+        const auto delta = document.commitDelta(published.Elements);
+        QCOMPARE(delta.Created, 0);
+        QCOMPARE(delta.Deleted, static_cast<int>(source.size() + uses.size() + chain.size()) + 5);
+        for (std::size_t i = 0; i < independent.size(); ++i)
+            QVERIFY(independent[i]->serializeToJson() == independentJson[i]);
+    }
+
+    /** A Dependency preserves card ownership and source provenance through commit-payload JSON. */
+    void semanticDependencySurvivesCommitRoundTrip() {
+        checkSemanticDependencyRoundTrip();
+    }
+
+    /** Opening does not stage a migration, but a successful parse can be explicitly committed. */
+    void parsedLegacyDocumentRemainsUnmodified() {
+        using namespace KerML::Entities;
+        const auto id = newId();
+        const auto source = textual(id, "package P { part def A; }");
+        std::vector<std::shared_ptr<Element>> base{elementOf(source)};
+        auto commit = std::make_shared<SysMLv2::REST::Commit>(
+            json({{"@id", newId()}, {"@type", "Commit"}}).dump());
+        DocumentModel document(project(), commit, std::vector<std::shared_ptr<Element>>{elementOf(source)});
+        QVERIFY(document.commitDelta(base).empty()); // opening alone never stages a migration
+        const auto result = DocumentModel::runParser(document.parseInputs(), "Test", smallWorkspace());
+        QVERIFY(document.applyParseResult(result));
+        QVERIFY(!document.instanceElements().empty());
+        QVERIFY(!document.modified());
+        const auto explicitDelta = document.commitDelta(base, true);
+        QCOMPARE(explicitDelta.Created, 3 + static_cast<int>(document.instanceElements().size())); // root, membership, dependency and graph
+        QCOMPARE(document.commitDelta(base).Created, explicitDelta.Created);
+        QCOMPARE(explicitDelta.Updated, 1); // ownership of the textual representation
+        QCOMPARE(explicitDelta.Deleted, 0);
+    }
+
+    /** Replacing a parsed model does not accumulate old generations or delete unrelated server data. */
+    void reparsingReplacesPublishedSourceGraph() {
+        using namespace KerML::Entities;
+        DocumentModel document(project(), nullptr, SemanticGraph{});
+        document.insertElement(0, QStringLiteral("SysMLv2"));
+        document.setBody(0, QStringLiteral("package P { part def A; }"));
+        const auto first = DocumentModel::runParser(document.parseInputs(), "Test", smallWorkspace());
+        QVERIFY2(first.InstanceSnapshotError.isEmpty(), qPrintable(first.InstanceSnapshotError));
+        QVERIFY(document.applyParseResult(first));
+        const auto oldSources = documentParsedSources(document.documentStructure(), document.documentRoot());
+        QCOMPARE(oldSources.size(), std::size_t(1));
+        const auto oldIds = documentParsedElementIds(document.documentStructure(), document.documentRoot());
+        const auto oldCard = oldSources.front().Card;
+        const auto oldRoot = document.documentRoot();
+        const auto originalGraph = document.documentStructure();
+        QVERIFY(document.applyParseResult(first));
+        QVERIFY(document.documentStructure() == originalGraph);
+        std::vector<std::string> jsons;
+        for (const auto &element : document.documentStructure())
+            jsons.push_back(element->serializeToJson());
+        ScopedSemanticGraph base{SysMLv2::Entities::createElementsFromJson(jsons)};
+        auto unrelated = elementOf({{"@id", newId()}, {"@type", "Package"}, {"declaredName", "Unrelated"}});
+        QVERIFY(unrelated);
+        base.Elements.push_back(unrelated);
+        document.setBody(0, QStringLiteral("package P { part def B; }"));
+        auto second = DocumentModel::runParser(document.parseInputs(), "Test", smallWorkspace());
+        QVERIFY2(second.InstanceSnapshotError.isEmpty(), qPrintable(second.InstanceSnapshotError));
+        QVERIFY(document.applyParseResult(second));
+        const auto newSources = documentParsedSources(document.documentStructure(), document.documentRoot());
+        QCOMPARE(newSources.size(), std::size_t(1));
+        QVERIFY(newSources.front().Card == oldCard);
+        QVERIFY(document.documentRoot() == oldRoot);
+        const auto parsed = document.instanceElements();
+        QVERIFY(std::any_of(parsed.begin(), parsed.end(), [](const auto &element) {
+            return element->declaredName().value_or("") == "B";
+        }));
+        const auto newIds = documentParsedElementIds(document.documentStructure(), document.documentRoot());
+        int removed = 0, added = 0;
+        for (const auto &id : oldIds)
+            if (!newIds.count(id)) {
+                QVERIFY(!byId(document.documentStructure(), id));
+                ++removed;
+            }
+        for (const auto &id : newIds)
+            added += !oldIds.count(id);
+        QVERIFY(removed > 0);
+        const auto delta = document.commitDelta(base.Elements);
+        QCOMPARE(delta.Deleted, removed); // unrelated package must not be deleted
+        QCOMPARE(delta.Created, added);
+        // A failed worker snapshot cannot silently delete the last valid graph.
+        second.InstanceSnapshotError = QStringLiteral("Test failure");
+        QVERIFY(document.applyParseResult(second));
+        QVERIFY(document.instanceElements() == parsed);
+        QVERIFY(documentParsedElementIds(document.documentStructure(), document.documentRoot()) == newIds);
+    }
+
+    /** An unrelated relationship referring to a managed graph makes deletion fail before mutation. */
+    void foreignReferenceProtectsParsedGraph() {
+        using namespace KerML::Entities;
+        DocumentModel document(project(), nullptr, SemanticGraph{});
+        document.insertElement(0, QStringLiteral("SysMLv2"));
+        document.setBody(0, QStringLiteral("package P { part def A; }"));
+        QVERIFY(document.applyParseResult(DocumentModel::runParser(document.parseInputs(), "Test", smallWorkspace())));
+        std::vector<std::string> jsons;
+        for (const auto &element : document.documentStructure())
+            jsons.push_back(element->serializeToJson());
+        ScopedSemanticGraph graph{SysMLv2::Entities::createElementsFromJson(jsons)};
+        const auto root = findDocumentRootPackage(graph.Elements);
+        QVERIFY(root);
+        const auto sources = documentParsedSources(graph.Elements, root);
+        QCOMPARE(sources.size(), std::size_t(1));
+        auto foreign = std::make_shared<Dependency>(std::string("ForeignReference"));
+        foreign->setClient(root);
+        foreign->setSupplier(sources.front().Elements.front());
+        foreign->setSource({root});
+        foreign->setTarget({sources.front().Elements.front()});
+        graph.Elements.push_back(foreign);
+        const auto before = graph.Elements;
+        const auto memberships = root->ownedRelationship();
+        bool refused = false;
+        try {
+            removeDocumentBlock(graph.Elements, root, 0);
+        } catch (const std::invalid_argument &) {
+            refused = true;
+        }
+        QVERIFY(refused);
+        QVERIFY(graph.Elements == before);
+        QVERIFY(root->ownedRelationship() == memberships);
+        QVERIFY(foreign->supplier() == SemanticGraph{sources.front().Elements.front()});
+    }
+
+    /** A stale result must not replace the semantic preview of the current document. */
+    void staleParsedSnapshotDoesNotReplaceElements() {
+        using namespace KerML::Entities;
+        DocumentModel document(project(), nullptr, std::vector<std::shared_ptr<Element>>{});
+        document.insertElement(0, QStringLiteral("SysMLv2"));
+        document.setBody(0, QStringLiteral("package P { part def A; }"));
+        const auto workspace = smallWorkspace();
+        const auto inputs = document.parseInputs();
+        auto result = DocumentModel::runParser(inputs, "Test", workspace);
+        QVERIFY(document.applyParseResult(result));
+        const auto before = document.instanceElements();
+        QVERIFY(!before.empty());
+        document.setBody(0, QStringLiteral("package P { part def B; }"));
+        QVERIFY(!document.applyParseResult(std::move(result)));
+        QVERIFY(document.instanceElements() == before);
+        document.clearParseResults();
+        QVERIFY(document.instanceElements().empty());
+        QCOMPARE(document.documentStructure().size(), std::size_t(3));
     }
 
     void nameIndexHasLibraryAndDocumentNames() {
