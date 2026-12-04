@@ -19,6 +19,7 @@
 // Internal Classes
 //---------------------------------------------------------
 #include "CommitDelta.h"
+#include "DocumentStructure.h"
 
 namespace StructuraSystems::Client {
     namespace {
@@ -126,10 +127,31 @@ namespace StructuraSystems::Client {
         }
         delta.Changes.insert(delta.Changes.end(), updates.begin(), updates.end());
 
+        // Only previously identified, complete parsed-source graphs may be removed. An unrelated server element remains protected even if absent from the client vector.
+        const auto managed = documentParsedElementIds(base, findDocumentRootPackage(base));
+        // Validating by intern calling documentParsedSources() by their memberships and dependecies. 
+        documentParsedElementIds(document, findDocumentRootPackage(document));
+        std::set<boost::uuids::uuid> removedSemantic;
+        for (const auto &id : managed)
+            if (!inDocument.count(id))
+                removedSemantic.insert(id);
+        if (!removedSemantic.empty()) {
+            auto survivors = document;
+            for (const auto &element : base) {
+                if (!element || inDocument.count(element->getId()) || removedSemantic.count(element->getId()) ||
+                    isTextualRepresentation(element) || deletedDocumentMembership(element, baseById, currentById))
+                    continue;
+                survivors.push_back(element);
+            }
+            // Checking Dangling References 
+            requireNoRemovedReferences(survivors, removedSemantic);
+        }
+
         // Deletions in the order of the base.
         for (const auto &element : base) {
             if (element == nullptr || inDocument.count(element->getId()) != 0 ||
-                (!isTextualRepresentation(element) && !deletedDocumentMembership(element, baseById, currentById)))
+                (!isTextualRepresentation(element) && !removedSemantic.count(element->getId()) &&
+                  !deletedDocumentMembership(element, baseById, currentById)))
                 continue;
             auto identity = std::make_shared<SysMLv2::REST::DataIdentity>(element->getId());
             delta.Changes.push_back(std::make_shared<SysMLv2::REST::DataVersion>(nullptr, identity));
