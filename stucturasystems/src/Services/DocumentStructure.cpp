@@ -11,6 +11,9 @@ Solving 'The model has no root package, the order of the blocks is not known. Th
 #include <iostream>
 #include <boost/uuid/uuid.hpp>
 #include <kerml/root/elements/Element.h>
+#include <kerml/root/dependencies/Dependency.h>
+#include <utility>
+#include <unordered_set>
 #include <kerml/root/elements/Relationship.h>
 #include <kerml/root/namespaces/Membership.h>
 #include <kerml/root/namespaces/Namespace.h>
@@ -69,6 +72,7 @@ namespace StructuraSystems::Client{
         for (const auto& element:elements){
             if (!element)
                 continue;
+            /* 
             std::cerr << "[DocumentStructure]"
                     << " Type: " << element->getType()
                     << " | Has owner: " << bool(element->owner())
@@ -77,6 +81,7 @@ namespace StructuraSystems::Client{
                     << " | Owned relationships: "
                     << element->ownedRelationship().size()
                     << std::endl;
+            */
             if(auto block = std::dynamic_pointer_cast<TextualRepresentation>(element))
                 blocks.push_back(block);
             // If no owning element / relationship for a root package
@@ -89,8 +94,14 @@ namespace StructuraSystems::Client{
         }
         // Prefer a package that actually owns textual document blocks.
         const auto documentRoot = findDocumentRootPackage(elements);
-        if (documentRoot)
+        if (documentRoot) {
             rootPackage = documentRoot;
+            const auto parsed = documentParsedElementIds(elements, documentRoot);
+            // Remove parser elements from blocks
+            blocks.erase(std::remove_if(blocks.begin(), blocks.end(), [&](const auto& block) {
+                return parsed.count(block->getId()) != 0;
+            }), blocks.end());
+        }
         // Without root package, preserve given block order.
         if (!rootPackage){
             report(warnings, "The model given from the server has no root package, the order of the blocks is not known. The order given by the server (by UUID) is used and a root package will be generated locally.");
@@ -368,20 +379,351 @@ namespace StructuraSystems::Client{
             if (!block || block->owner() || block->owningRelationship() || block->hasUnresolvedJsonReferences())
                 throw std::invalid_argument("Document block already has ownership or unresolved references.");
         }
+    }
 
-        // Search JSON recursively for references.
-        bool referencesId(const nlohmann::json& value, const std::string& id) {
-            if (value.is_object()) {
-                const auto reference = value.find("@id");
-                if (reference != value.end() && reference->is_string() && *reference == id)
-                    return true;
-            }
-            if (value.is_object() || value.is_array())
-                for (const auto& child : value)
-                    if (referencesId(child, id))
-                        return true;
-            return false;
+    namespace {
+        using IdSet = std::set<boost::uuids::uuid>;
+        constexpr auto ParsedSourceName = "StructuraParsedSource";
+        // Converts UUID to string
+        std::string idString(const std::shared_ptr<Element>& element) {
+            return boost::uuids::to_string(element->getId());
         }
+        // Identifies parser dependencies.
+        bool isSourceLink(const std::shared_ptr<Element>& element) {
+            // Parser-owned or ordinary user dependencies are not provenance links.
+            return element && element->getType() == "Dependency" &&
+                   !element->owner() && !element->owningRelationship() &&
+                   element->declaredName().value_or("") == ParsedSourceName;
+        }
+        // Identifies the elements from the parser.
+        IdSet ownedSourceIds(const ElementList& graph, const std::shared_ptr<Element>& root) {
+            IdSet visited; //IdSet is unique.
+            std::unordered_set<const Element*> available;
+            for (const auto& element : graph)
+                if (element)
+                    available.insert(element.get());
+            ElementList pending{root};
+            while (!pending.empty()) {
+                auto element = std::move(pending.back());
+                pending.pop_back();
+                if (!element || !available.count(element.get()))
+                    throw std::invalid_argument("Parser ownership references an object outside its graph.");
+                if (!visited.insert(element->getId()).second)
+                    continue;
+                for (const auto& child : element->ownedElements())
+                    pending.push_back(child);
+                for (const auto& relationship : element->ownedRelationship())
+                    pending.push_back(relationship);
+                if (const auto relationship = std::dynamic_pointer_cast<Relationship>(element))
+                    for (const auto& child : relationship->ownedRelatedElement())
+                        pending.push_back(child);
+            }
+            return visited;
+        }
+        // Collects UUIDs from parcer elements and their dependencies.
+        IdSet sourceIds(const std::vector<ParsedSource>& sources) {
+            IdSet ids;
+            for (const auto& source : sources) {
+                ids.insert(source.Link->getId());
+                for (const auto& element : source.Elements)
+                    ids.insert(element->getId());
+            }
+            return ids;
+        }
+        //Searches for references to elements from other cards.
+        template<class Map>
+        void collectReferencedCards(const nlohmann::json& value, const Map& cardByElement, std::set<std::string>& cards) {
+            if (value.is_string()) {
+                const auto found = cardByElement.find(value.get_ref<const std::string&>());
+                if (found != cardByElement.end())
+                    cards.insert(found->second);
+            } else if (value.is_object() || value.is_array()) {
+                for (const auto& child : value)
+                    collectReferencedCards(child, cardByElement, cards);
+            }
+        }
+
+        // The indices used here are temporary and contain only UUIDs. Detects direct and transitive affected parser models.
+        IdSet affectedSourceIds(const std::vector<ParsedSource>& sources, const boost::uuids::uuid& cardId) {
+            std::map<std::string, std::string> byElement;
+            for (const auto& source : sources)
+                for (const auto& element : source.Elements)
+                    byElement.emplace(idString(element), idString(source.Card));
+            std::map<std::string, std::set<std::string>> dependents;
+            for (const auto& source : sources) {
+                const auto card = idString(source.Card);
+                for (const auto& element : source.Elements) {
+                    std::set<std::string> referenced;
+                    collectReferencedCards(nlohmann::json::parse(element->serializeToJson()), byElement, referenced);
+                    for (const auto& target : referenced)
+                        if (target != card)
+                            dependents[target].insert(card);
+                }
+            }
+            std::set<std::string> affected{boost::uuids::to_string(cardId)};
+            std::vector<std::string> pending(affected.begin(), affected.end());
+            while (!pending.empty()) {
+                auto card = std::move(pending.back());
+                pending.pop_back();
+                for (const auto& dependent : dependents[card])
+                    if (affected.insert(dependent).second)
+                        pending.push_back(dependent);
+            }
+            IdSet result;
+            for (const auto& source : sources) {
+                if (!affected.count(idString(source.Card)))
+                    continue;
+                result.insert(source.Link->getId());
+                for (const auto& element : source.Elements)
+                    result.insert(element->getId());
+            }
+            return result;
+        }
+        // Returns a filtered vector.
+        ElementList withoutIds(const ElementList& elements, const IdSet& removed) {
+            ElementList result;
+            result.reserve(elements.size());
+            for (const auto& element : elements)
+                if (element && !removed.count(element->getId()))
+                    result.push_back(element);
+            return result;
+        }
+        // Removes relations and selected elements.
+        void disposeAndErase(ElementList& elements, const IdSet& removed) {
+            for (const auto& element : elements)
+                if (element && removed.count(element->getId()))
+                    disposeLinks(*element);
+            elements.erase(std::remove_if(elements.begin(), elements.end(), [&](const auto& element) {
+                return element && removed.count(element->getId());
+            }), elements.end());
+        }
+    }
+
+    std::vector<ParsedSource> documentParsedSources(const ElementList& elements, const std::shared_ptr<Element>& root) {
+        std::vector<ParsedSource> result;
+        if (std::none_of(elements.begin(), elements.end(), isSourceLink))
+            return result;
+        const auto memberships = documentMemberships(root);
+        IdSet reserved{root->getId()};
+        std::map<boost::uuids::uuid, std::shared_ptr<TextualRepresentation>> cards;
+        for (const auto& membership : memberships) {
+            const auto block = documentBlock(membership);
+            // Verify that both objects exist in elements.
+            requireContained(elements, membership);
+            requireContained(elements, block);
+            // Reserve UUIDs.
+            reserved.insert(membership->getId());
+            reserved.insert(block->getId());
+            // Register cards temporary.
+            cards.emplace(block->getId(), block);
+        }
+        for (const auto& element : elements)
+            if (isSourceLink(element))
+                reserved.insert(element->getId());
+        std::map<boost::uuids::uuid, ParsedSource> byCard;
+        IdSet used;
+        for (const auto& element : elements) {
+            if (!isSourceLink(element))
+                continue;
+            const auto link = std::dynamic_pointer_cast<Dependency>(element);
+            if (!link || link->hasUnresolvedJsonReferences())
+                throw std::invalid_argument("Unresolved parsed-source dependency.");
+            const auto clients = link->client();
+            const auto suppliers = link->supplier();
+            // Client = Parser Namespace. Supplier = Textural Representation from which model was generated.
+            if (clients.size() != 1 || suppliers.size() != 1 || !clients.front() || !suppliers.front())
+                throw std::invalid_argument("Invalid parsed-source dependency endpoints.");
+            const auto sourceRoot = clients.front();
+            // card->first is the UUID of the TextualRepresentation. card->second is the shared_ptr to the TextualRepresentation.
+            const auto card = cards.find(suppliers.front()->getId());
+            if (card == cards.end() || card->second != suppliers.front() ||
+                !std::dynamic_pointer_cast<Namespace>(sourceRoot) || sourceRoot->getType() != "Namespace" ||
+                sourceRoot->owner() || sourceRoot->owningRelationship() || byCard.count(card->first))
+                throw std::invalid_argument("Invalid or ambiguous parsed-source association.");
+            const auto owned = ownedSourceIds(elements, sourceRoot);
+            for (const auto& id : owned)
+                if (reserved.count(id) || !used.insert(id).second)
+                    throw std::invalid_argument("Overlapping parsed-source ownership.");
+            ParsedSource source{card->second, element, {sourceRoot}}; 
+            for (const auto& entry : elements)
+                if (entry && entry != sourceRoot && owned.count(entry->getId()))
+                    source.Elements.push_back(entry);
+            byCard.emplace(card->first, std::move(source));
+        }
+        // Restore document order.
+        for (const auto& membership : memberships) {
+            const auto found = byCard.find(membership->memberElement()->getId());
+            if (found != byCard.end())
+                result.push_back(std::move(found->second));
+        }
+        return result;
+    }
+
+    std::set<boost::uuids::uuid> documentParsedElementIds(const ElementList& elements,
+                                                         const std::shared_ptr<Element>& root) {
+        return sourceIds(documentParsedSources(elements, root));
+    }
+
+    void requireNoRemovedReferences(const ElementList& survivors, const IdSet& removed) {
+        if (removed.empty())
+            return;
+        std::map<std::string, std::string> targets;
+        for (const auto& id : removed)
+            targets.emplace(boost::uuids::to_string(id), boost::uuids::to_string(id));
+        for (const auto& element : survivors) {
+            if (!element)
+                continue;
+            std::set<std::string> references;
+            collectReferencedCards(nlohmann::json::parse(element->serializeToJson()), targets, references);
+            if (!references.empty())
+                throw std::invalid_argument("A surviving element still references a removed model element.");
+        }
+    }
+
+    void removeDocumentParsedSource(ElementList& elements, const std::shared_ptr<Element>& root,
+                                    const boost::uuids::uuid& cardId) {
+        const auto removed = affectedSourceIds(documentParsedSources(elements, root), cardId);
+        requireNoRemovedReferences(withoutIds(elements, removed), removed);
+        disposeAndErase(elements, removed);
+    }
+
+    void clearDocumentParsedSources(ElementList& elements, const std::shared_ptr<Element>& root) {
+        const auto removed = documentParsedElementIds(elements, root);
+        requireNoRemovedReferences(withoutIds(elements, removed), removed);
+        disposeAndErase(elements, removed);
+    }
+
+    void replaceDocumentParsedSources(ElementList& elements, const std::shared_ptr<Element>& root,
+                                      const std::vector<ParsedElementSnapshot>& snapshots,
+                                      const std::set<std::string>& activeCards) {
+        const auto previous = documentParsedSources(elements, root);
+        const auto old = sourceIds(previous);
+        const auto survivors = withoutIds(elements, old);
+        IdSet survivorIds;
+        for (const auto& element : survivors)
+            survivorIds.insert(element->getId());
+        std::map<std::string, std::shared_ptr<TextualRepresentation>> cards;
+        for (const auto& membership : documentMemberships(root)) {
+            const auto card = documentBlock(membership);
+            if (activeCards.count(idString(card)))
+                cards.emplace(idString(card), card);
+        }
+        // Skip parser results belonging to inactive or removed source cards (provenance) and all parser results that depend on them, directly or indirectly.
+        std::map<std::string, std::string> provenance;
+        std::set<std::string> skipped;
+        for (const auto& snapshot : snapshots) {
+            if (snapshot.CardId.empty())
+                continue;
+            const auto [it, inserted] = provenance.emplace(snapshot.ElementId, snapshot.CardId);
+            if (!inserted && it->second != snapshot.CardId)
+                throw std::invalid_argument("Parsed element belongs to multiple source cards.");
+            if (!cards.count(snapshot.CardId))
+                skipped.insert(snapshot.CardId);
+        }
+        bool changed;
+        do {
+            changed = false;
+            for (const auto& snapshot : snapshots) {
+                if (snapshot.CardId.empty() || skipped.count(snapshot.CardId))
+                    continue;
+                std::set<std::string> references;
+                collectReferencedCards(nlohmann::json::parse(snapshot.Json), provenance, references);
+                if (std::any_of(references.begin(), references.end(), [&](const auto& card) { return skipped.count(card); }))
+                    changed |= skipped.insert(snapshot.CardId).second;
+            }
+        } while (changed);
+        std::map<std::string, std::string> expected;
+        std::vector<std::string> jsons;
+        for (const auto& snapshot : snapshots) {
+            if (!cards.count(snapshot.CardId) || skipped.count(snapshot.CardId))
+                continue;
+            if (snapshot.ElementId.empty())
+                throw std::invalid_argument("Missing parsed element UUID.");
+            if (expected.emplace(snapshot.ElementId, snapshot.CardId).second)
+                jsons.push_back(snapshot.Json);
+        }
+        ElementList staged;
+        try {
+            if (!jsons.empty())
+                staged = SysMLv2::Entities::createElementsFromJson(jsons);
+            std::map<std::string, ElementList> byCard;
+            IdSet seen;
+            for (const auto& element : staged) {
+                if (!element || survivorIds.count(element->getId()) || !seen.insert(element->getId()).second)
+                    throw std::invalid_argument("Invalid, duplicate or colliding parsed element UUID.");
+                const auto found = expected.find(idString(element));
+                if (found == expected.end())
+                    throw std::invalid_argument("Unexpected parsed element UUID.");
+                byCard[found->second].push_back(element);
+            }
+            if (seen.size() != expected.size())
+                throw std::invalid_argument("Not all parsed elements were restored.");
+            // A cached parser run may return the same UUIDs and payloads. In that case
+            // retain the original graph and its persisted dependency UUIDs as well.
+            bool unchanged = previous.size() == byCard.size();
+            for (const auto& source : previous) {
+                const auto found = byCard.find(idString(source.Card));
+                if (found == byCard.end() || found->second.size() != source.Elements.size()) {
+                    unchanged = false;
+                    break;
+                }
+                std::map<boost::uuids::uuid, std::shared_ptr<Element>> incoming;
+                for (const auto& element : found->second)
+                    incoming.emplace(element->getId(), element);
+                for (const auto& element : source.Elements) {
+                    const auto entry = incoming.find(element->getId());
+                    if (entry == incoming.end() ||
+                        nlohmann::json::parse(entry->second->serializeToJson()) != nlohmann::json::parse(element->serializeToJson())) {
+                        unchanged = false;
+                        break;
+                    }
+                }
+                if (!unchanged)
+                    break;
+            }
+            if (unchanged) {
+                for (const auto& element : staged)
+                    disposeLinks(*element);
+                return;
+            }
+            for (const auto& [cardId, graph] : byCard) {
+                std::shared_ptr<Element> sourceRoot;
+                IdSet ids;
+                for (const auto& element : graph) {
+                    ids.insert(element->getId());
+                    if (element->getType() == "Namespace" && !element->owner() && !element->owningRelationship()) {
+                        if (sourceRoot)
+                            throw std::invalid_argument("Multiple parser roots for a source card.");
+                        sourceRoot = element;
+                    }
+                }
+                if (!sourceRoot || ownedSourceIds(graph, sourceRoot) != ids)
+                    throw std::invalid_argument("Parser ownership does not cover the source graph.");
+                const auto card = cards.at(cardId);
+                auto link = std::make_shared<Dependency>(std::string(ParsedSourceName));
+                link->setClient(sourceRoot);
+                link->setSupplier(card);
+                link->setSource({sourceRoot});
+                link->setTarget({card});
+                if (survivorIds.count(link->getId()) || !seen.insert(link->getId()).second)
+                    throw std::invalid_argument("Parsed-source dependency UUID collision.");
+                staged.push_back(link);
+            }
+            // Existing objects referring to any old parser object cannot be safely rebound
+            // in place, even if a subsequent parse happens to reuse its UUID.
+            requireNoRemovedReferences(survivors, old);
+            auto candidate = survivors;
+            candidate.insert(candidate.end(), staged.begin(), staged.end());
+            documentParsedSources(candidate, root); // Validate before changing the current graph.
+            elements.reserve(elements.size() + staged.size());
+        } catch (...) {
+            for (const auto& element : staged)
+                if (element)
+                    disposeLinks(*element);
+            throw;
+        }
+        disposeAndErase(elements, old);
+        elements.insert(elements.end(), staged.begin(), staged.end());
     }
 
     // Ensure that a valid document root exists.
@@ -399,6 +741,10 @@ namespace StructuraSystems::Client{
         }
 
         auto root = findDocumentRootPackage(elements);
+        const auto parsed = documentParsedElementIds(elements, root);
+        blocks.erase(std::remove_if(blocks.begin(), blocks.end(), [&](const auto& block) {
+            return parsed.count(block->getId()) != 0;
+        }), blocks.end());
         if (!root) {
             // An empty root has no membership by which to identify it. Reuse only a unique, empty, unowned package with the expected name. Never select an arbitrary model package.
             for (const auto& element : elements) {
@@ -507,25 +853,23 @@ namespace StructuraSystems::Client{
             !block->ownedElements().empty() || !membership->ownedRelationship().empty())
             throw std::invalid_argument("Cannot remove a block with dependent elements yet.");
 
-        // Preserve unrelated server elements: refuse a deletion that would leave a dangling reference.
-        const auto blockId = boost::uuids::to_string(block->getId());
-        const auto membershipId = boost::uuids::to_string(membership->getId());
-        for (const auto& element : elements) {
-            if (!element || element == root || element == membership || element == block)
-                continue;
-            const auto json = nlohmann::json::parse(element->serializeToJson());
-            if (referencesId(json, blockId) || referencesId(json, membershipId))
-                throw std::invalid_argument("Another element still references the document block.");
-        }
+        // Plan the entire deletion before touching the document, including semantic dependents.
+        auto removed = affectedSourceIds(documentParsedSources(elements, root), block->getId());
+        removed.insert(block->getId());
+        removed.insert(membership->getId());
+        auto survivors = withoutIds(elements, removed);
+        // The root's ordered membership references are updated below. It must not
+        // reference removed parser objects, which are deliberately not owned by it.
+        auto semanticRemoved = removed;
+        semanticRemoved.erase(block->getId());
+        semanticRemoved.erase(membership->getId());
+        requireNoRemovedReferences({root}, semanticRemoved);
+        survivors.erase(std::remove(survivors.begin(), survivors.end(), root), survivors.end());
+        requireNoRemovedReferences(survivors, removed);
 
         auto ordered = previous;
         ordered.erase(ordered.begin() + index);
         updateDocumentMemberships(root, previous, ordered);
-        elements.erase(std::remove_if(elements.begin(), elements.end(), [&](const auto& element) {
-            return element == membership || element == block;
-        }), elements.end());
-        // Only the removed objects are disposed, not the surviving graph.
-        KerML::Entities::disposeLinks(*membership);
-        KerML::Entities::disposeLinks(*block);
+        disposeAndErase(elements, removed);
     }
 }

@@ -4,6 +4,8 @@
 #include <memory>
 #include <vector>
 #include <string>
+#include <set>
+#include <boost/uuid/uuid.hpp>
 
 
 namespace KerML::Entities{
@@ -16,6 +18,67 @@ namespace KerML::Entities{
 }
 
 namespace StructuraSystems::Client{
+    /** Plain worker thread data. Doesnt contain a pointer into the parser workspace. */
+    struct ParsedElementSnapshot {
+        std::string CardId;
+        std::string ElementId;
+        std::string Json;
+    };
+
+    /** A view of a persisted source association, not a second model container. */
+    struct ParsedSource {
+        std::shared_ptr<KerML::Entities::TextualRepresentation> Card;
+        std::shared_ptr<KerML::Entities::Element> Link;
+        std::vector<std::shared_ptr<KerML::Entities::Element>> Elements; ///< Root namespace first
+    };
+
+    /**
+     * @brief Retrieves the parsed-source graphs associated with the document blocks.
+     *
+     * Identifies persisted StructuraParsedSource dependencies linking parser
+     * namespaces to their corresponding TextualRepresentations. Collects the
+     * owned parser elements and validates their associations and ownership.
+     *
+     * @param elements All elements of the document.
+     * @param root The root package of the document.
+     * @return Parsed sources in document-block order.
+     * @throws std::invalid_argument If a parsed-source association is invalid,
+     * unresolved, ambiguous or has overlapping ownership.
+     */
+    std::vector<ParsedSource> documentParsedSources(
+        const std::vector<std::shared_ptr<KerML::Entities::Element>>& elements,
+        const std::shared_ptr<KerML::Entities::Element>& root);
+
+    /** UUIDs of parser elements and their provenance dependencies, derived on demand. */
+    std::set<boost::uuids::uuid> documentParsedElementIds(
+        const std::vector<std::shared_ptr<KerML::Entities::Element>>& elements,
+        const std::shared_ptr<KerML::Entities::Element>& root);
+
+    /** Replaces only the previous parser generation. The document and unrelated models retain their objects.
+     * @param activeCards UUIDs of the current code cards. Missing sources and their dependents are skipped.
+     */
+    void replaceDocumentParsedSources(
+        std::vector<std::shared_ptr<KerML::Entities::Element>>& elements,
+        const std::shared_ptr<KerML::Entities::Element>& root,
+        const std::vector<ParsedElementSnapshot>& snapshots,
+        const std::set<std::string>& activeCards);
+
+    /** Removes the selected source graph and its transitive dependents; refuses external references. */
+    void removeDocumentParsedSource(
+        std::vector<std::shared_ptr<KerML::Entities::Element>>& elements,
+        const std::shared_ptr<KerML::Entities::Element>& root,
+        const boost::uuids::uuid& cardId);
+
+    /** Removes all managed source graphs and their provenance dependencies, not unrelated elements. */
+    void clearDocumentParsedSources(
+        std::vector<std::shared_ptr<KerML::Entities::Element>>& elements,
+        const std::shared_ptr<KerML::Entities::Element>& root);
+
+    /** Refuses removal if a surviving element still references any of the removed UUIDs. */
+    void requireNoRemovedReferences(
+        const std::vector<std::shared_ptr<KerML::Entities::Element>>& survivors,
+        const std::set<boost::uuids::uuid>& removed);
+
     /**
      * @brief Returns the textual document blocks in document order.
      * @param elements All elements of the document.
@@ -83,7 +146,8 @@ namespace StructuraSystems::Client{
 
     /**
      * @brief Removes a document block and its owning membership from the graph and container.
-     * @note Only leaf blocks without references from unrelated elements can be removed.
+     * @note Also removes managed parser graphs of the card and its transitive dependents.
+     * Refuses removal if an unrelated element still references a removed object.
      * The root is retained even after removing the last block.
      */
     void removeDocumentBlock(
