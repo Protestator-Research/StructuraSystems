@@ -3,6 +3,7 @@
 // also when cards are moved, inserted or removed while the parser runs or after the result was applied.
 //
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -342,15 +343,16 @@ private slots:
 
     void staleSetLanguage() {
         checkStale([](Fixture &f) { f.Document->setLanguage(0, QStringLiteral("KerML")); }, true);
-        checkStale([](Fixture &f) { f.Document->setLanguage(2, QStringLiteral("Markdown")); }, true);   // code card becomes text
-        checkStale([](Fixture &f) { f.Document->setLanguage(0, QStringLiteral("Markdown")); }, false);
+        checkStale([](Fixture &f) { f.Document->setLanguage(2, QStringLiteral("Markdown")); }, true, 2);   // code card becomes text
+        checkStale([](Fixture &f) { f.Document->setLanguage(0, QStringLiteral("Markdown")); }, false, 0);
     }
 
     void staleInsertAndRemoveCodeCards() {
         checkStale([](Fixture &f) { f.Document->insertElement(1, QStringLiteral("SysMLv2")); }, true);
         checkStale([](Fixture &f) { f.Document->insertElement(3, QStringLiteral("KerML")); }, false);
-        checkStale([](Fixture &f) { f.Document->removeElement(0); }, true);
-        checkStale([](Fixture &f) { f.Document->removeElement(1); }, false);
+        checkStale([](Fixture &f) { f.Document->removeElement(0); }, true, 0);
+        checkStale([](Fixture &f) { f.Document->removeElement(1); }, false, 1);
+        checkStale([](Fixture &f) { f.Document->removeElement(1); }, true, 1);   // a broken card has no preview to remove
     }
 
     void staleRemoveKerMLCard() {
@@ -503,22 +505,38 @@ private slots:
 private:
     /**
      * Applies a result after @p mutate changed the document: nothing may change and the call reports staleness.
-     * @param previous whether a valid result was applied before (it must survive).
+     * @param previous whether a valid result was applied before the mutation.
+     * @param removedPreviewCard index of the independent source whose preview the mutation removes, or -1 for none.
      */
-    void checkStale(const std::function<void(Fixture &)> &mutate, bool previous) {
+    void checkStale(const std::function<void(Fixture &)> &mutate, bool previous, int removedPreviewCard = -1) {
         Fixture f({GoodA, Broken, GoodC});
         if (previous)
             f.Document->applyParseResult(DocumentModel::runParser(f.Document->parseInputs(), "Test", smallWorkspace()));
         const auto problems = f.Document->problems();
         const auto names = f.Document->nameIndex();
-        const auto instances = f.Document->instanceElements().size();
+        const auto instances = f.Document->instanceElements();
+        if (previous)
+            QVERIFY(!instances.empty());
+        else
+            QVERIFY(instances.empty());
         QHash<QString, QPair<int, int>> perCard;   // (problem count, element count) per element id
         for (int row = 0; row < f.Document->rowCount(); row++)
             perCard.insert(f.Document->data(f.Document->index(row), DocumentModel::ElementIdRole).toString(),
                            {f.problemCount(row), f.elementCount(row)});
 
+        auto expectedInstances = instances;
+        if (removedPreviewCard >= 0) {
+            const auto removed = f.Document->instanceElementsForCard(f.id(size_t(removedPreviewCard)));
+            expectedInstances.erase(std::remove_if(expectedInstances.begin(), expectedInstances.end(), [&](const auto &element) {
+                return std::find(removed.begin(), removed.end(), element) != removed.end();
+            }), expectedInstances.end());
+        }
         const auto result = DocumentModel::runParser(f.Document->parseInputs(), "Test", smallWorkspace());
         mutate(f);
+        // The fixture uses independent cards: the mutation removes only the source
+        // being deleted or converted to text. Rejecting a stale result changes nothing.
+        const auto instancesBeforeApply = f.Document->instanceElements();
+        QVERIFY(instancesBeforeApply == expectedInstances);
         QSignalSpy parsed(f.Document.get(), &DocumentModel::problemsChanged);
         QSignalSpy rowsChanged(f.Document.get(), &DocumentModel::problemRowsChanged);
         QSignalSpy dataSpy(f.Document.get(), &DocumentModel::dataChanged);
@@ -534,7 +552,8 @@ private:
             QVERIFY(sameProblem(f.Document->problems().at(i), before.at(i)));
         QVERIFY(f.Document->nameIndex() == namesBefore);
         QVERIFY(namesBefore == names);
-        QCOMPARE(f.Document->instanceElements().size(), instances);
+        // A rejected result must not alter or resurrect the current preview.
+        QVERIFY(f.Document->instanceElements() == instancesBeforeApply);
         if (!previous) {
             QVERIFY(f.Document->problems().isEmpty());
             for (int row = 0; row < f.Document->rowCount(); row++) {
