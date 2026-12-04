@@ -40,7 +40,8 @@ namespace StructuraSystems::Client {
      * - An element that is in both is an update if its serialization differs. Both sides are serialized by
      *   Element::serializeToJson and compared as JSON values, so the order of the keys does not matter.
      * - A missing TextualRepresentation is a deletion. Its direct OwningMembership is also deleted if the surviving document
-     *   root no longer references it. Other missing model elements are not deleted, to protect unrelated server data.
+     *   root no longer references it. Missing elements and dependencies of validated parsed-source graphs are also deleted.
+     *   Other missing model elements are preserved; surviving references to removed semantic IDs cause rejection.
      * @param base The elements at the head of the branch on the server.
      * @param document The elements of the document.
      */
