@@ -194,6 +194,8 @@ qt_add_executable(OpenDocumentsModelTests
         ${SRC}/Models/Libraries/WorkspaceConfig.cpp
         ${SRC}/Models/Parser/StructuraSystemsParser.cpp
         ${SRC}/Models/Parser/Markdown/MarkdownParser.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Models/Libraries/DocumentMerge.cpp
         ${CMARK_SOURCES})
 
 # Only the headers of QtQml are needed for the QML registration macros, see OnlineDocumentTests.
@@ -203,7 +205,8 @@ target_link_libraries(OpenDocumentsModelTests PRIVATE
         Qt6::Core
         Qt6::Test
         yaml-cpp::yaml-cpp
-        sysmllib::sysmllib)
+        sysmllib::sysmllib
+        md4c::md4c)
 
 add_test(NAME OpenDocumentsModelTests COMMAND OpenDocumentsModelTests)
 set_tests_properties(OpenDocumentsModelTests PROPERTIES TIMEOUT 120)
@@ -229,6 +232,8 @@ qt_add_executable(DocumentSearchTests
         ${SRC}/Models/Libraries/WorkspaceConfig.cpp
         ${SRC}/Models/Parser/StructuraSystemsParser.cpp
         ${SRC}/Models/Parser/Markdown/MarkdownParser.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Models/Libraries/DocumentMerge.cpp
         ${CMARK_SOURCES})
 
 # Only the headers of QtQml are needed for the QML registration macros, see OnlineDocumentTests.
@@ -238,7 +243,8 @@ target_link_libraries(DocumentSearchTests PRIVATE
         Qt6::Core
         Qt6::Test
         yaml-cpp::yaml-cpp
-        sysmllib::sysmllib)
+        sysmllib::sysmllib
+        md4c::md4c)
 
 add_test(NAME DocumentSearchTests COMMAND DocumentSearchTests)
 set_tests_properties(DocumentSearchTests PROPERTIES TIMEOUT 120)
