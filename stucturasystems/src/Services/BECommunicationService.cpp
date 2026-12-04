@@ -178,6 +178,7 @@ namespace StructuraSystems::Client {
         );
 
         //Inspect the original elements received from the server.
+        /*
         std::cerr << "[Server] Project: " << projectId
                 << " | Commit: " << commitId
                 << " | Elements: " << entries.size()
@@ -188,6 +189,7 @@ namespace StructuraSystems::Client {
                     << entry.value("@type", std::string("Unknown"))
                     << std::endl;
         }
+        */
 
         return entitiesFromJson<KerML::Entities::Element>(entries);
     }
