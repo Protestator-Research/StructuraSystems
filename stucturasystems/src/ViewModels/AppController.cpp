@@ -318,6 +318,16 @@ namespace StructuraSystems::Client {
     }
 
     bool AppController::connected() const { return Connected; }
+
+    bool AppController::digitalTwinsEnabled() const
+    {
+#ifndef QT_NO_DEBUG
+        return true;
+#else
+        return false;
+#endif
+    }
+
     bool AppController::busy() const { return Busy; }
     QString AppController::statusText() const { return StatusText; }
     ProjectItemModel *AppController::localProjects() const { return LocalProjects; }
@@ -904,6 +914,9 @@ namespace StructuraSystems::Client {
         if (indexChanged)
             emit currentIndexChanged();
         if (documentChanged) {
+            // The tab bar keeps the most recently used tabs visible.
+            if (newDocument != nullptr)
+                Documents->touch(newIndex);
             emit currentDocumentChanged();
             updateReachability();
             refreshProblems();
@@ -1426,6 +1439,8 @@ namespace StructuraSystems::Client {
     }
 
     void AppController::loadDigitalTwins(const ProjectList &projects) {
+        if (!digitalTwinsEnabled())
+            return;
         if (!Connected || BackendConnection == nullptr)
             return;
 
@@ -1486,6 +1501,8 @@ namespace StructuraSystems::Client {
     }
 
     void AppController::refreshDigitalTwins() {
+        if (!digitalTwinsEnabled())
+            return;
         if (!requireConnection())
             return;
         loadDigitalTwins(OnlineProjects->getProjects());
@@ -1855,7 +1872,9 @@ namespace StructuraSystems::Client {
             return;
         }
 
-        const auto resource = QStringLiteral(":/docs/Quickstart.md");
+        // The release guide omits the digital twin parts, so it is used whenever digital twins are disabled.
+        const auto resource = digitalTwinsEnabled() ? QStringLiteral(":/docs/Quickstart.md")
+                                                    : QStringLiteral(":/docs/QuickstartRelease.md");
         if (!QFile::exists(resource)) {
             emitNotify(3, tr("The Quickstart is missing in this build."), resource);
             return;
@@ -2054,6 +2073,8 @@ namespace StructuraSystems::Client {
     }
 
     void AppController::createDigitalTwin(const QString &name) {
+        if (!digitalTwinsEnabled())
+            return;
         const auto document = CurrentDocument;
         if (!document || !requireConnectionFor(document))
             return;

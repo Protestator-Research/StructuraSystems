@@ -94,6 +94,12 @@ namespace StructuraSystems::Client {
         return Nodes;
     }
 
+    QModelIndex ElementTreeModel::indexOfNode(int node) const {
+        if (node < 0 || node >= Nodes.size())
+            return {};
+        return createIndex(Rows.at(node), 0, quintptr(node));
+    }
+
     void ElementTreeModel::setNodes(const QList<ElementTreeNode> &nodes) {
         const bool countDiffers = nodes.size() != Nodes.size();
         beginResetModel();

@@ -22,6 +22,8 @@ Pane {
     property var continuedPackages: []
     /** The document of the card; its last parse supplies the names of the libraries for the code completion. */
     property DocumentModel document
+    /** The hits of the find widget of the editor side. Null without a search. */
+    property DocumentSearchModel search
     property bool first: false
     property bool last: false
     /** True while no editing is allowed (background work in progress). */
@@ -35,13 +37,33 @@ Pane {
     property var tableOfContents: []
     /** True for a Markdown element that only contains the [toc] marker. */
     readonly property bool isToc: language === "Markdown" && body.trim().toLowerCase() === "[toc]"
+    /** The text hits in the body of this card as list of {start, length}; empty while there is no search. */
+    readonly property var searchRanges: {
+        if (!search || search.query === "" || search.revision < 0)
+            return []
+        return search.hitsForRow(row)
+    }
+    /** Start of the current text hit if it is in this card, else -1. */
+    readonly property int currentSearchStart: search && search.currentRow === row && search.currentKind === DocumentSearchModel.Text ? search.currentStart : -1
+    /** Index of the node of the current element hit if it is in this card, else -1. */
+    readonly property int currentSearchNode: search && search.currentRow === row && search.currentKind === DocumentSearchModel.Element ? search.currentNodeIndex : -1
+    /**
+     * The body as the text document of the card holds it (every line break is one LF), which the positions of the text hits
+     * refer to. The stored body is not changed.
+     */
+    readonly property string normalizedBody: body.replace(/\r\n?/g, "\n")
+    /** The text item that shows the body (code view or editor); the position of a text hit is looked up in it. */
+    property Item searchTextItem: null
+    /** Height of a row of the tree of model elements. */
+    readonly property int treeRowHeight: 56
 
     signal commitRequested(string text, string language)
     signal moveRequested(int target)
     signal insertRequested(int targetRow, string language)
     signal deleteRequested
     signal tocEntryActivated(int row)
-    signal packageActivated(int row)
+    /** The tree row of the current element hit is selected (the search then makes sure it is visible). */
+    signal searchHitShown
 
     function startEdit() {
         if (!locked)
@@ -57,6 +79,66 @@ Pane {
 
     function _closeEditor() {
         editing = false;
+    }
+
+    /**
+     * The user navigated to the current hit of the search in this card (not while the hits are updated after a change): a
+     * model element is revealed by opening the model elements and selecting its node. Only here the tree is opened, so a tree
+     * the user closed stays closed.
+     */
+    function showSearchHit() {
+        if (currentSearchNode < 0 || !elementTree)
+            return;
+        modelExpanded = true;
+        // The tree has to be laid out first.
+        Qt.callLater(() => {
+            card._selectSearchNode();
+            card.searchHitShown();
+        });
+    }
+
+    /** Selects the node of the current element hit in the tree, if the tree is open. */
+    function _selectSearchNode() {
+        const node = currentSearchNode;
+        if (node < 0 || !elementTree || !modelExpanded)
+            return;
+        const index = elementTree.indexOfNode(node);
+        if (!index.valid)
+            return;
+        tree.expandToIndex(index);
+        tree.selectionModel.setCurrentIndex(index, ItemSelectionModel.ClearAndSelect);
+        // The search field keeps the keyboard focus, so no focus ring is shown.
+        tree.keyboardFocus = false;
+        const treeRow = tree.rowAtIndex(index);
+        if (treeRow >= 0)
+            tree.positionViewAtRow(treeRow, TableView.Contain);
+    }
+
+    /**
+     * The rectangle of the current hit in the coordinates of @p target, or null if there is none to show (no hit in this card,
+     * rendered Markdown, a text that was changed in the editor, a closed tree). A text hit is looked up in the text item, an
+     * element hit is the row of its node in the tree.
+     */
+    function searchHitRect(target) {
+        if (currentSearchStart >= 0 && searchTextItem && searchTextItem.text === normalizedBody) {
+            const r = searchTextItem.positionToRectangle(currentSearchStart);
+            const p = searchTextItem.mapToItem(target, r.x, r.y);
+            return Qt.rect(p.x, p.y, r.width, r.height);
+        }
+        if (currentSearchNode >= 0 && modelExpanded && elementTree) {
+            const treeRow = tree.rowAtIndex(elementTree.indexOfNode(currentSearchNode));
+            if (treeRow < 0)
+                return null;
+            const p = tree.mapToItem(target, 0, 0);
+            return Qt.rect(p.x, p.y + treeRow * treeRowHeight - tree.contentY, tree.width, treeRowHeight);
+        }
+        return null;
+    }
+
+    // The search moved the current element hit (after a change of the document): the selection follows it, but the tree is not opened.
+    onCurrentSearchNodeChanged: {
+        if (currentSearchNode >= 0 && modelExpanded)
+            Qt.callLater(_selectSearchNode);
     }
 
     onElementCountChanged: {
@@ -333,8 +415,12 @@ Pane {
                         target: card.elementTree
 
                         function onModelReset() {
-                            // Deferred, so the TreeView has processed the reset itself first.
-                            Qt.callLater(tree.expandRecursively)
+                            // Deferred, so the TreeView has processed the reset itself first. The reset dropped the selection:
+                            // the node of the current search hit is selected again.
+                            Qt.callLater(() => {
+                                tree.expandRecursively()
+                                card._selectSearchNode()
+                            })
                         }
                     }
 
@@ -344,7 +430,7 @@ Pane {
                         required property string elementType
                         required property string name
 
-                        implicitHeight: 56
+                        implicitHeight: card.treeRowHeight
                         hoverEnabled: true
                         indentation: Theme.spacingL
                         highlighted: tree.selectionModel.currentIndex.valid && tree.rowAtIndex(tree.selectionModel.currentIndex) === node.row
@@ -520,6 +606,8 @@ Pane {
         }
     }
 
+    // Markdown and the header of YAML rows show rendered text, whose positions do not match the positions of the hits in the
+    // body: they are only scrolled to and flashed, the hits are not marked in the text.
     Component {
         id: markdownComponent
 
@@ -573,13 +661,26 @@ Pane {
                 font.italic: card.body.length === 0
                 padding: 0
 
+                // Also attached to text that is not code (YAML) while there are hits to mark; then without syntax colours.
                 SysMLHighlighter {
-                    textDocument: Theme.isCode(card.language) && card.body.length > 0 ? codeText.textDocument : null
+                    textDocument: (Theme.isCode(card.language) || card.searchRanges.length > 0) && card.body.length > 0 ? codeText.textDocument : null
                     darkTheme: Theme.dark
                     language: card.language
+                    highlightSyntax: Theme.isCode(card.language)
+                    searchRanges: card.searchRanges
+                    currentSearchStart: card.currentSearchStart
+                    searchColor: Theme.warningContainer
+                    currentSearchColor: Theme.warning
+                    currentSearchTextColor: Theme.textOnWarning
                 }
                 TapHandler {
                     onDoubleTapped: card.startEdit()
+                }
+
+                Component.onCompleted: card.searchTextItem = codeText
+                Component.onDestruction: {
+                    if (card.searchTextItem === codeText)
+                        card.searchTextItem = null
                 }
             }
         }
@@ -599,9 +700,33 @@ Pane {
 
             spacing: Theme.spacingS
 
+            /**
+             * Selects the current text hit of the search in the editor. The selection does not take the focus, so the
+             * search field keeps it while the user types there. Only while the text is the one the hits were found in.
+             */
+            function revealSearchHit() {
+                const hits = card.search;
+                if (!hits || hits.query === "" || card.currentSearchStart < 0 || area.text !== card.normalizedBody)
+                    return;
+                area.select(card.currentSearchStart, card.currentSearchStart + hits.currentLength);
+            }
+
             Component.onCompleted: {
                 area.forceActiveFocus();
                 area.cursorPosition = area.length;
+                revealSearchHit();
+            }
+
+            Connections {
+                target: card.search
+
+                function onNavigated() {
+                    editor.revealSearchHit();
+                }
+
+                function onQueryApplied() {
+                    editor.revealSearchHit();
+                }
             }
 
             RowLayout {
@@ -633,6 +758,11 @@ Pane {
                     leftPadding: 0
                     rightPadding: 0
                     persistentSelection: true
+                    Component.onCompleted: card.searchTextItem = area
+                    Component.onDestruction: {
+                        if (card.searchTextItem === area)
+                            card.searchTextItem = null
+                    }
                     // Kept open but read-only while a background job works on the elements, so no typed text is lost.
                     readOnly: card.locked
 

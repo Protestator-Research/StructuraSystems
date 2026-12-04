@@ -7,6 +7,7 @@
 
 #include <QAbstractListModel>
 #include <QList>
+#include <QtGlobal>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
 
@@ -25,7 +26,8 @@ namespace StructuraSystems::Client {
         enum Roles {
             TitleRole = Qt::UserRole + 1,
             ModifiedRole,
-            DocumentRole
+            DocumentRole,
+            LastUsedRole
         };
         Q_ENUM(Roles)
 
@@ -46,6 +48,8 @@ namespace StructuraSystems::Client {
         [[nodiscard]] Q_INVOKABLE StructuraSystems::Client::DocumentModel *at(int index) const;
         /** @return the index of the document or -1 if it is not open. */
         Q_INVOKABLE int indexOfDocument(StructuraSystems::Client::DocumentModel *document) const;
+        /** Marks the entry as the most recently used one (the order of the entries does not change). */
+        Q_INVOKABLE void touch(int index);
 
     signals:
         void countChanged();
@@ -54,11 +58,13 @@ namespace StructuraSystems::Client {
         struct Entry {
             QString Key;
             DocumentModel *Document = nullptr;
+            quint64 LastUsed = 0;
         };
 
         void documentChanged(DocumentModel *document);
 
         QList<Entry> Entries;
+        quint64 UseCounter = 0;
     };
 }
 

@@ -121,6 +121,7 @@ qt_add_qml_module(StructuraSystems
             qml/components/EmptyState.qml
             qml/components/ExtendedFab.qml
             qml/components/FilterField.qml
+            qml/components/FindWidget.qml
             qml/components/FilledButton.qml
             qml/components/StateLayer.qml
             qml/components/TextButton.qml
@@ -189,6 +190,10 @@ qt_add_qml_module(StructuraSystems
             src/ViewModels/DigitalTwinProjectModel.h
             src/ViewModels/DocumentModel.cpp
             src/ViewModels/DocumentModel.h
+            src/ViewModels/DocumentSearch.cpp
+            src/ViewModels/DocumentSearch.h
+            src/ViewModels/DocumentSearchModel.cpp
+            src/ViewModels/DocumentSearchModel.h
             src/ViewModels/OpenDocumentsModel.cpp
             src/ViewModels/OpenDocumentsModel.h
             src/ViewModels/ElementTreeModel.cpp

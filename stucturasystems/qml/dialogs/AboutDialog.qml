@@ -67,7 +67,9 @@ AppDialog {
             lineHeightMode: Text.FixedHeight
             lineHeight: Theme.lineHeightBodyMedium
             color: Theme.textOnSurfaceVariant
-            text: qsTr("A test platform for the SysML v2 library and for developing digital twins.")
+            text: AppController.digitalTwinsEnabled
+                  ? qsTr("A test platform for the SysML v2 library and for developing digital twins.")
+                  : qsTr("A test platform for the SysML v2 library.")
         }
 
         Rectangle {
