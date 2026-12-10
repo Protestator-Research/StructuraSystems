@@ -116,9 +116,8 @@ stucturasystems/
   qml/dialogs/                     settings, new project, commit, wizard, quit, about, ...
   fonts/                           Roboto (bundled font files)
   icons/                           Material Symbols (SVG sources, rendered PNGs, Symbols.qrc)
-  resources/                       former icon set (git submodule, no longer needed for the build)
 ```
 
 ## Icons
 
-The icons are [Material Symbols](https://fonts.google.com/icons) by Google (Outlined, Apache License 2.0, licence text in `stucturasystems/icons/symbols/LICENSE`). The SVG sources are in `stucturasystems/icons/symbols/svg`; `packaging/make_symbols.py` renders them to white 192 px PNGs in `stucturasystems/icons/symbols/png` and writes `stucturasystems/icons/Symbols.qrc` (needs `rsvg-convert`). The PNGs and the `.qrc` are part of the repository, so a normal build needs neither the script nor `rsvg-convert`. The icons are tinted at run time by `qml/components/Icon.qml` and Qt Quick Controls. The former flaticon icon set in the `resources` submodule is no longer needed for the build; `.gitmodules` and the CI checkout still reference it. The font is Roboto (SIL Open Font License 1.1), bundled from `stucturasystems/fonts`.
+The icons are [Material Symbols](https://fonts.google.com/icons) by Google (Outlined, Apache License 2.0, licence text in `stucturasystems/icons/symbols/LICENSE`). The SVG sources are in `stucturasystems/icons/symbols/svg`; `packaging/make_symbols.py` renders them to white 192 px PNGs in `stucturasystems/icons/symbols/png` and writes `stucturasystems/icons/Symbols.qrc` (needs `rsvg-convert`). The PNGs and the `.qrc` are part of the repository, so a normal build needs neither the script nor `rsvg-convert`. The icons are tinted at run time by `qml/components/Icon.qml` and Qt Quick Controls. The font is Roboto (SIL Open Font License 1.1), bundled from `stucturasystems/fonts`.
