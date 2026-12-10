@@ -326,22 +326,40 @@ while(TRUE)
         endif()
     endforeach()
 
+    # A name is reported as conflicting if the files resolve it differently. After the first iteration a library that was
+    # copied from the Conan cache is found in the install tree by the executable and the plugins (their RUNPATH points
+    # into the bundle's lib directory), while libraries without RUNPATH still find the system copy. This is harmless at
+    # runtime because packaging/linux/structurasystems.sh puts the bundle's lib directory on LD_LIBRARY_PATH.
+    # The Conan copy is therefore looked up by name before an install tree copy is accepted: it is (re)deployed, which
+    # also replaces an outdated copy of a reused install tree. Only a name without a Conan copy that has a candidate
+    # outside of the Conan cache, the install tree and the system directories remains a failure.
     foreach(_name IN LISTS _conflicting_FILENAMES)
+        if(_name MATCHES "${_never_deploy_regex}")
+            # provided by the target system
+            continue()
+        endif()
         set(_chosen "")
-        set(_all_system TRUE)
+        set(_unexplained FALSE)
         foreach(_candidate IN LISTS _conflicting_${_name})
             structura_in_conan(_from_conan "${_candidate}")
-            if(_from_conan AND NOT _chosen)
-                set(_chosen "${_candidate}")
-            endif()
-            if(NOT _candidate MATCHES "${_system_regex}")
-                set(_all_system FALSE)
+            structura_below(_in_root "${_candidate}" "${_root}")
+            if(_from_conan)
+                if(NOT _chosen)
+                    set(_chosen "${_candidate}")
+                endif()
+            elseif(NOT _in_root AND NOT _candidate MATCHES "${_system_regex}")
+                # neither from Conan, nor in the install tree, nor a system library
+                set(_unexplained TRUE)
             endif()
         endforeach()
+        if(NOT _chosen)
+            structura_find_in_conan(_chosen "${_name}")
+        endif()
         if(_chosen)
             structura_deploy("${_chosen}")
-        elseif(NOT _all_system)
-            list(APPEND _failures "${_name}: conflicting candidates, none from the Conan cache (${_conflicting_${_name}})")
+        elseif(_unexplained)
+            list(APPEND _failures
+                "${_name}: conflicting candidates, none from the Conan cache (${_conflicting_${_name}})")
         endif()
     endforeach()
 
