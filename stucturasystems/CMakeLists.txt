@@ -74,6 +74,8 @@ set(SOURCES
         src/Services/CredentialStore.cpp
         src/Services/BECommunicationService.h
         src/Services/BECommunicationService.cpp
+        src/Services/CertificatePolicy.h
+        src/Services/CertificatePolicy.cpp
         src/Services/CommitDelta.h
         src/Services/CommitDelta.cpp
         src/Services/PagedRequest.h
@@ -101,6 +103,7 @@ qt_add_qml_module(StructuraSystems
             qml/Main.qml
             qml/Theme.qml
             qml/components/ActionCard.qml
+            qml/components/AnswerOnce.qml
             qml/components/AppDialog.qml
             qml/components/AppToolTip.qml
             qml/components/TooltipLabel.qml
@@ -150,6 +153,7 @@ qt_add_qml_module(StructuraSystems
             qml/views/StatusBar.qml
             qml/dialogs/AboutDialog.qml
             qml/dialogs/AddUsageDialog.qml
+            qml/dialogs/CertificateDialog.qml
             qml/dialogs/CloseDocumentDialog.qml
             qml/dialogs/CommitDialog.qml
             qml/dialogs/DetailsDialog.qml
@@ -164,6 +168,8 @@ qt_add_qml_module(StructuraSystems
         SOURCES
             src/ViewModels/SysMLHighlighter.cpp
             src/ViewModels/SysMLHighlighter.h
+            src/ViewModels/MarkdownCodeFont.cpp
+            src/ViewModels/MarkdownCodeFont.h
             src/ViewModels/CodeEditAssist.cpp
             src/ViewModels/CodeEditAssist.h
             src/ViewModels/LanguageKeywords.cpp

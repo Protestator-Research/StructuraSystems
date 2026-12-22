@@ -19,7 +19,10 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
+
+#include "../Services/CertificatePolicy.h"
 
 namespace SysMLv2::REST {
     class Project;
@@ -198,6 +201,24 @@ namespace StructuraSystems::Client {
         Q_INVOKABLE void resetAutoConnectFailure();
         Q_INVOKABLE void disconnectFromBackend();
         /**
+         * The user trusts the certificate that certificateRequested() showed: it is stored with the remote (its fingerprint) and the
+         * connection is made again, now with exactly this certificate (if the server has meanwhile another one, the user is asked
+         * again). Does nothing but notify if the remote, its server address or the connection state changed meanwhile.
+         * @param fingerprint The fingerprint that the user was shown. An answer for another certificate than the pending one (an old
+         *        dialog) is ignored, so what is accepted is always what was shown.
+         */
+        Q_INVOKABLE void acceptCertificate(const QString &fingerprint);
+        /** The user does not trust the certificate (or closed the dialog): nothing is stored, a recent project that waited is forgotten. No-op if nothing is pending or @p fingerprint is not the pending one. */
+        Q_INVOKABLE void rejectCertificate(const QString &fingerprint);
+        /**
+         * Checks the certificate of a server asynchronously, for the dialog of a remote, before the remote is saved. Only a TLS
+         * handshake takes place, no credentials are sent. The answer is remoteCertificateChecked() with the returned id.
+         * @return The id of the request, 0 if there is nothing to check (not an https address): the caller goes on at once.
+         */
+        Q_INVOKABLE int checkRemoteCertificate(const QString &serverAddress);
+        /** Drops the answer of a running check of checkRemoteCertificate() (the dialog was closed or its input changed) and aborts it. */
+        Q_INVOKABLE void cancelRemoteCertificateCheck();
+        /**
          * Makes another saved remote the active one. A live connection is closed and the new remote is connected right away;
          * if there was none, it is only connected if the settings allow an automatic connection. Refused while an operation runs.
          */
@@ -311,6 +332,23 @@ namespace StructuraSystems::Client {
         void busyChanged();
         /** An automatic connection attempt was postponed because of Busy; the UI should call autoConnectToBackend() again if still appropriate. */
         void autoConnectRetryRequested();
+        /**
+         * A connection that the user started (Connect, a recent project, a remote switch) found a certificate that is not valid and
+         * not accepted. Nothing was sent to the server. The UI shows it and answers with acceptCertificate() or rejectCertificate().
+         * @param details server, reason, changed, subject, issuer, validFrom, validTo, names, fingerprint, previousFingerprint (see
+         *        certificateDetails()). All texts are plain text from the server.
+         */
+        void certificateRequested(const QVariantMap &details);
+        /** The remote or its address changed while the certificate was shown: the UI closes the dialog (the request is gone). */
+        void certificateRequestWithdrawn();
+        /**
+         * Answer of checkRemoteCertificate().
+         * @param requestId The id that was returned.
+         * @param outcome 0 = the server needs no decision (valid certificate), 1 = the certificate is not valid and has to be
+         *        accepted (details), 2 = the server could not be checked (not reachable, proxy, ...): the remote is saved as before.
+         * @param details As certificateRequested(), empty unless outcome is 1.
+         */
+        void remoteCertificateChecked(int requestId, int outcome, const QVariantMap &details);
         void twinsLoadingChanged();
         void historyLoadingChanged();
         void remoteUsagesLoadingChanged();
@@ -334,6 +372,11 @@ namespace StructuraSystems::Client {
         bool runAsync(const QString &description, Work work, Done done, Failed failed);
 
         void setBusy(bool busy);
+        /** The user has to decide about the certificate of the server of the connection that was just tried (see startConnect). */
+        void onCertificateUntrusted(bool automatic, const std::string &remoteId, const QString &remoteName, const std::string &serverAddress,
+                                    const std::string &storedCertificate, const SysMLv2::API::CertificateCheck &check);
+        /** Forgets the pending certificate and the recent project that waited for it; @p notifyUi closes the dialog. */
+        void clearPendingCertificate(bool notifyUi);
         /** Starts the connection; @p automatic suppresses the success notification. A failure blocks further automatic attempts. */
         void startConnect(bool automatic);
         void setConnected(bool connected);
@@ -466,6 +509,16 @@ namespace StructuraSystems::Client {
         bool AutoConnectPending = false;
         /** The last connection attempt failed; no automatic attempt until the settings dialog is accepted or a connect succeeds. */
         bool AutoConnectFailed = false;
+        /** The certificate the user is asked about (empty if none), see acceptCertificate(). */
+        PendingCertificate PendingCert;
+        /** Set when the application quits: the check of a certificate that runs in the background stops. */
+        std::shared_ptr<std::atomic<bool>> ShutdownFlag = std::make_shared<std::atomic<bool>>(false);
+        /** The check of checkRemoteCertificate() that is running (its id and its abort flag), id 0 if none. */
+        int RemoteCheckId = 0;
+        int RemoteCheckCounter = 0;
+        std::shared_ptr<std::atomic<bool>> RemoteCheckCancel;
+        /** The checks of the remote dialog; ~AppController waits for it (they only touch their own data and stop when cancelled). */
+        QThreadPool CheckPool;
         bool TwinsLoading = false;
         /** Incremented for every twin load; results of an outdated load are dropped. */
         quint64 TwinLoadGeneration = 0;

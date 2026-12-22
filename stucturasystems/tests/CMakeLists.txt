@@ -41,7 +41,6 @@ target_link_libraries(LibraryWorkspaceTests PRIVATE
         Qt6::Core
         Qt6::Test
         sysmllib::sysmllib
-        CURL::libcurl
         nlohmann_json::nlohmann_json)
 
 add_test(NAME LibraryWorkspaceTests COMMAND LibraryWorkspaceTests)
@@ -76,7 +75,6 @@ target_link_libraries(DocumentWorkspaceBenchmark PRIVATE
         Qt6::Core
         Qt6::Test
         sysmllib::sysmllib
-        CURL::libcurl
         nlohmann_json::nlohmann_json)
 
 # DocumentWorkspace::warmUp(): steps, progress, isWarm(), cancellation. Loads the standard library several times (about 7 s each in a debug build).
@@ -107,7 +105,6 @@ target_link_libraries(WarmUpTests PRIVATE
         Qt6::Core
         Qt6::Test
         sysmllib::sysmllib
-        CURL::libcurl
         nlohmann_json::nlohmann_json)
 
 add_test(NAME WarmUpTests COMMAND WarmUpTests)
@@ -118,6 +115,9 @@ set_tests_properties(WarmUpTests PROPERTIES TIMEOUT 900)
 qt_add_executable(OnlineSyncTests
         tst_OnlineSync.cpp
         ${SRC}/Services/BECommunicationService.cpp
+        # Which fingerprint a connection gets, what the check of a certificate means for a login, the data of the certificate dialog.
+        ${SRC}/Services/CertificatePolicy.cpp
+        ${SRC}/Services/CertificatePolicy.h
         ${SRC}/Services/CommitDelta.cpp
         ${SRC}/Services/PagedRequest.cpp
         ${SRC}/Services/entities/DigitalTwin.cpp
@@ -293,7 +293,6 @@ target_link_libraries(StandardFormatTests PRIVATE
         Qt6::Core
         Qt6::Test
         sysmllib::sysmllib
-        CURL::libcurl
         nlohmann_json::nlohmann_json)
 
 add_test(NAME StandardFormatTests COMMAND StandardFormatTests)
@@ -398,3 +397,22 @@ target_link_libraries(RemoteSettingsTests PRIVATE
         Qt6Keychain::Qt6Keychain)
 
 add_test(NAME RemoteSettingsTests COMMAND RemoteSettingsTests)
+
+# The answer of the certificate dialog (exactly one answer per request, nothing for a withdrawn one): the logic is plain QML without
+# imports, so it is tested with QQmlEngine (Qt Quick Test is not part of the dependencies).
+qt_add_executable(AnswerOnceTests tst_AnswerOnce.cpp)
+target_compile_definitions(AnswerOnceTests PRIVATE ANSWER_ONCE_QML="${CMAKE_CURRENT_SOURCE_DIR}/../qml/components/AnswerOnce.qml")
+target_link_libraries(AnswerOnceTests PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Test)
+add_test(NAME AnswerOnceTests COMMAND AnswerOnceTests)
+set_tests_properties(AnswerOnceTests PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# The code font of rendered Markdown (inline code and code blocks).
+qt_add_executable(MarkdownCodeFontTests
+        tst_MarkdownCodeFont.cpp
+        ${SRC}/ViewModels/MarkdownCodeFont.cpp
+        ${SRC}/ViewModels/MarkdownCodeFont.h)
+
+target_link_libraries(MarkdownCodeFontTests PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+
+add_test(NAME MarkdownCodeFontTests COMMAND MarkdownCodeFontTests)
+set_tests_properties(MarkdownCodeFontTests PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

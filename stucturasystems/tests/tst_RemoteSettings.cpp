@@ -371,6 +371,120 @@ private slots:
         QSettings raw(file, QSettings::IniFormat);
         QVERIFY(!raw.value("CONNECTION/AUTO_CONNECT").toBool());
     }
+
+    // ---- the certificate the user accepted
+
+    void acceptedCertificateIsStoredAndReloaded() {
+        QTemporaryDir dir;
+        const auto file = dir.filePath("settings.ini");
+        FakeCredentialStore store;
+        std::string id;
+        {
+            SettingsModel model(file, &store);
+            const auto result = model.addRemote("R", "https://one:8443/", "alice", "pw", true, "AB:CD");
+            QVERIFY(result.ok());
+            id = result.Id;
+            QCOMPARE(model.findRemote(id)->acceptedCertificate(), std::string("AB:CD"));
+        }
+        QSettings raw(file, QSettings::IniFormat);
+        QCOMPARE(raw.value("REMOTES/" + QString::fromStdString(id) + "/CERTIFICATE_SHA256").toString(), QStringLiteral("AB:CD"));
+
+        SettingsModel again(file, &store);
+        QCOMPARE(again.findRemote(id)->acceptedCertificate(), std::string("AB:CD"));
+        // A remote without one has no entry.
+        const auto other = again.addRemote("O", "https://two/", "bob", "pw", true);
+        QVERIFY(other.ok());
+        QVERIFY(again.findRemote(other.Id)->acceptedCertificate().empty());
+        QSettings rawAgain(file, QSettings::IniFormat);
+        QVERIFY(!rawAgain.contains("REMOTES/" + QString::fromStdString(other.Id) + "/CERTIFICATE_SHA256"));
+    }
+
+    void acceptedCertificateCanBeSetAndDeletedAlone() {
+        QTemporaryDir dir;
+        const auto file = dir.filePath("settings.ini");
+        FakeCredentialStore store;
+        SettingsModel model(file, &store);
+        const auto id = model.addRemote("R", "https://one/", "alice", "pw", true).Id;
+        QVERIFY(model.setAcceptedCertificate(id, "11:22").ok());
+        QCOMPARE(SettingsModel(file, &store).findRemote(id)->acceptedCertificate(), std::string("11:22"));
+        // The other values and the keychain are not touched by it.
+        QCOMPARE(SettingsModel(file, &store).findRemote(id)->username(), std::string("alice"));
+        QCOMPARE(store.Entries.at(account("alice", "https://one/")), std::string("pw"));
+        QVERIFY(model.setAcceptedCertificate(id, "").ok());
+        QVERIFY(SettingsModel(file, &store).findRemote(id)->acceptedCertificate().empty());
+        QSettings raw(file, QSettings::IniFormat);
+        QVERIFY(!raw.contains("REMOTES/" + QString::fromStdString(id) + "/CERTIFICATE_SHA256"));
+        QCOMPARE(model.setAcceptedCertificate("unknown", "11:22").Error, SettingsModel::RemoteError::NotFound);
+    }
+
+    void changingTheAddressDiscardsTheAcceptedCertificate() {
+        QTemporaryDir dir;
+        const auto file = dir.filePath("settings.ini");
+        FakeCredentialStore store;
+        SettingsModel model(file, &store);
+        const auto id = model.addRemote("R", "https://one:8443/", "alice", "pw", true, "AB:CD").Id;
+
+        // Name, user and password do not change the server: the certificate stays.
+        QVERIFY(model.updateRemote(id, "Renamed", "https://one:8443/", "alice2", "newpw", true, true).ok());
+        QCOMPARE(model.findRemote(id)->acceptedCertificate(), std::string("AB:CD"));
+        // The same server in another spelling is the same server (serverKey): it stays.
+        QVERIFY(model.updateRemote(id, "Renamed", "  HTTPS://ONE:8443  ", "alice2", "", false, true).ok());
+        QCOMPARE(model.findRemote(id)->acceptedCertificate(), std::string("AB:CD"));
+        QCOMPARE(SettingsModel(file, &store).findRemote(id)->acceptedCertificate(), std::string("AB:CD"));
+
+        // Another server: it was accepted for the old one only. The keychain entry follows as before.
+        QVERIFY(model.updateRemote(id, "Renamed", "https://other:8443/", "alice2", "", false, true).ok());
+        QVERIFY(model.findRemote(id)->acceptedCertificate().empty());
+        QVERIFY(SettingsModel(file, &store).findRemote(id)->acceptedCertificate().empty());
+        QSettings raw(file, QSettings::IniFormat);
+        QVERIFY(!raw.contains("REMOTES/" + QString::fromStdString(id) + "/CERTIFICATE_SHA256"));
+        QCOMPARE(store.Entries.at(account("alice2", "https://other:8443/")), std::string("newpw"));
+    }
+
+    void anAddressChangeCanBringTheNewCertificate() {
+        QTemporaryDir dir;
+        FakeCredentialStore store;
+        SettingsModel model(dir.filePath("settings.ini"), &store);
+        const auto id = model.addRemote("R", "https://one/", "alice", "pw", true, "AB:CD").Id;
+        // The certificate that was accepted for the new address replaces the old one (which was dropped with the address).
+        QVERIFY(model.updateRemote(id, "R", "https://two/", "alice", "", false, true, "EF:01").ok());
+        QCOMPARE(model.findRemote(id)->acceptedCertificate(), std::string("EF:01"));
+        // The same server and no new value: the stored one stays; a new value replaces it.
+        QVERIFY(model.updateRemote(id, "R2", "https://two/", "alice", "", false, true).ok());
+        QCOMPARE(model.findRemote(id)->acceptedCertificate(), std::string("EF:01"));
+        QVERIFY(model.updateRemote(id, "R2", "https://two/", "alice", "", false, true, "23:45").ok());
+        QCOMPARE(model.findRemote(id)->acceptedCertificate(), std::string("23:45"));
+    }
+
+    void aRefusedChangeKeepsTheAcceptedCertificate() {
+        QTemporaryDir dir;
+        FakeCredentialStore store;
+        SettingsModel model(dir.filePath("settings.ini"), &store);
+        const auto id = model.addRemote("R", "https://one/", "alice", "pw", true, "AB:CD").Id;
+        model.addRemote("S", "https://two/", "alice", "pw", true);
+        // Same server and user as another remote: refused, nothing changes.
+        QCOMPARE(model.updateRemote(id, "R", "https://two/", "alice", "", false, true, "EF:01").Error, SettingsModel::RemoteError::Duplicate);
+        QCOMPARE(model.findRemote(id)->acceptedCertificate(), std::string("AB:CD"));
+        QCOMPARE(model.validateRemote("https://two/", "alice", id), SettingsModel::RemoteError::Duplicate);
+        QCOMPARE(model.validateRemote("", "alice", id), SettingsModel::RemoteError::EmptyServer);
+        QCOMPARE(model.validateRemote("https://three/", "alice", id), SettingsModel::RemoteError::None);
+    }
+
+    void removingARemoteRemovesItsCertificate() {
+        QTemporaryDir dir;
+        const auto file = dir.filePath("settings.ini");
+        FakeCredentialStore store;
+        SettingsModel model(file, &store);
+        const auto id = model.addRemote("R", "https://one/", "alice", "pw", true, "AB:CD").Id;
+        model.addRemote("S", "https://two/", "bob", "pw", true, "EF:01");
+        QVERIFY(model.removeRemote(id).ok());
+        QSettings raw(file, QSettings::IniFormat);
+        raw.sync();
+        for (const auto &key : raw.allKeys())
+            QVERIFY2(!key.contains(QString::fromStdString(id)), qPrintable(key));
+        // The certificate of the other remote is untouched.
+        QCOMPARE(SettingsModel(file, &store).remotes().front()->acceptedCertificate(), std::string("EF:01"));
+    }
 };
 
 QTEST_GUILESS_MAIN(RemoteSettingsTests)

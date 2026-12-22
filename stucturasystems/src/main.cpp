@@ -39,8 +39,10 @@ int main(int argc, char *argv[]) {
 #endif
 
     // Roboto has to be registered before the Material style is loaded (it checks for the family when the module is
-    // imported), so before the engine loads any QML.
-    for (const char *file : {"Roboto-Regular.ttf", "Roboto-Medium.ttf", "Roboto-Bold.ttf", "Roboto-Italic.ttf"}) {
+    // imported), so before the engine loads any QML. Roboto Mono is the code font.
+    for (const char *file : {"Roboto-Regular.ttf", "Roboto-Medium.ttf", "Roboto-Bold.ttf", "Roboto-Italic.ttf",
+                             "RobotoMono-Regular.ttf", "RobotoMono-Italic.ttf", "RobotoMono-Bold.ttf",
+                             "RobotoMono-BoldItalic.ttf"}) {
         if (QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/") + QLatin1String(file)) == -1)
             qWarning() << "Could not load the bundled font" << file;
     }

@@ -10,7 +10,7 @@
 
 namespace StructuraSystems::Client {
     /**
-     * One saved backend server: name, address, user name and password. The values are persisted in the QSettings group
+     * One saved backend server: name, address, user name and password (and the certificate that was accepted for it, if any). The values are persisted in the QSettings group
      * "REMOTES/<id>", the password lives in the OS keychain (see CredentialStore). Owned by SettingsModel.
      */
     class RemoteSettings {
@@ -24,7 +24,18 @@ namespace StructuraSystems::Client {
         void setName(std::string name);
 
         [[nodiscard]] const std::string &serverPath() const;
+        /** Changing the address to another server (see serverKey()) discards the accepted certificate: it was accepted for the old one. */
         void setServerPath(std::string serverPath);
+
+        /**
+         * SHA-256 fingerprint of the certificate the user accepted for this server although it is not officially valid
+         * (settings entry CERTIFICATE_SHA256), empty if none. Only used for https addresses.
+         */
+        [[nodiscard]] const std::string &acceptedCertificate() const;
+        /** Changes the value in memory; store() or storeAcceptedCertificate() persists it. */
+        void setAcceptedCertificate(std::string sha256);
+        /** Writes only the accepted certificate to the settings (removes the entry if there is none). */
+        void storeAcceptedCertificate();
 
         [[nodiscard]] const std::string &username() const;
         void setUsername(std::string username);
@@ -83,6 +94,7 @@ namespace StructuraSystems::Client {
         std::string Id;
         std::string Name;
         std::string ServerPath;
+        std::string AcceptedCertificate;
         std::string Username;
         std::string Password;
         bool RememberPassword = true;

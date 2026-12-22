@@ -35,7 +35,7 @@ class CppStructuraSystemsRecipe(ConanFile):
         self.requires("nlohmann_json/[>=3.11.3 <3.13]")
         self.requires("md4c/0.5.2")
         self.requires("pcre2/[>=10.44 <11]")
-        self.requires("sysmllib/2611.1")
+        self.requires("sysmllib/2612.1")
         self.requires("yaml-cpp/0.9.0")
         self.requires("openssl/3.6.5")
         self.requires("antlr4-cppruntime/4.13.2", transitive_headers=True)

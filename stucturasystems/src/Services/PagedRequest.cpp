@@ -3,14 +3,10 @@
 //---------------------------------------------------------
 #include <algorithm>
 #include <cctype>
-#include <memory>
-#include <mutex>
 #include <set>
 #include <stdexcept>
-#include <curl/curl.h>
-#include <sysmlv2/service/online/ConnectionError.h>
 #include <sysmlv2/service/online/HttpException.h>
-#include <sysmlv2/service/online/NotEnoughMemoryError.h>
+#include <sysmlv2/service/online/HttpRequest.h>
 
 //---------------------------------------------------------
 // Internal Classes
@@ -19,20 +15,6 @@
 
 namespace StructuraSystems::Client {
     namespace {
-        struct CurlDeleter {
-            void operator()(CURL *handle) const { curl_easy_cleanup(handle); }
-        };
-        struct CurlSlistDeleter {
-            void operator()(curl_slist *list) const { curl_slist_free_all(list); }
-        };
-
-        std::once_flag CurlGlobalInitFlag;
-
-        size_t appendToString(char *contents, size_t size, size_t count, void *target) {
-            static_cast<std::string *>(target)->append(contents, size * count);
-            return size * count;
-        }
-
         bool equalsIgnoreCase(const std::string &first, const std::string &second) {
             return first.size() == second.size() && std::equal(first.begin(), first.end(), second.begin(), [](char a, char b) {
                 return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
@@ -205,11 +187,6 @@ namespace StructuraSystems::Client {
 
     namespace {
         thread_local const std::atomic<bool> *CurrentCancel = nullptr;
-
-        /** libcurl asks after every chunk: a non-zero return aborts the transfer. */
-        int abortIfCancelled(void *, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
-            return CurrentCancel != nullptr && CurrentCancel->load() ? 1 : 0;
-        }
     }
 
     CancelScope::CancelScope(const std::atomic<bool> *flag) : Previous(CurrentCancel) {
@@ -275,66 +252,34 @@ namespace StructuraSystems::Client {
     }
 
     namespace {
-        HttpResponse curlRequest(const std::string &url, const std::string &bearerToken, const std::string *postBody) {
-            std::call_once(CurlGlobalInitFlag, []() { curl_global_init(CURL_GLOBAL_ALL); });
-
+        HttpResponse sendRequest(const HttpPerformer &performer, const std::string &acceptedCertificateSha256, const std::string &method,
+                                 const std::string &url, const std::string &bearerToken, const std::string &body) {
+            SysMLv2::API::HttpRequestParameters parameters;
+            parameters.Method = method;
+            parameters.Url = url;
+            parameters.BearerToken = bearerToken;
+            parameters.Body = body;
+            parameters.AcceptedCertificateSha256 = acceptedCertificateSha256;
+            // The callback is polled by the thread that performs the request, so the CancelScope of that thread decides.
+            parameters.IsCancelled = []() { return cancelRequested(); };
+            const auto result = performer ? performer(parameters) : SysMLv2::API::performHttpRequest(parameters);
             HttpResponse response;
-            std::unique_ptr<CURL, CurlDeleter> connection(curl_easy_init());
-            if (!connection)
-                throw SysMLv2::API::EXCEPTIONS::NotEnoughMemoryError();
-
-            std::unique_ptr<curl_slist, CurlSlistDeleter> headerList;
-            auto appendHeader = [&headerList](const std::string &header) {
-                curl_slist *extended = curl_slist_append(headerList.get(), header.c_str());
-                if (!extended)
-                    throw SysMLv2::API::EXCEPTIONS::NotEnoughMemoryError();
-                headerList.release();
-                headerList.reset(extended);
-            };
-            appendHeader("Accept: application/json");
-            if (postBody != nullptr)
-                appendHeader("Content-Type: application/json");
-            if (!bearerToken.empty())
-                appendHeader("Authorization: Bearer " + bearerToken);
-
-            CURL *handle = connection.get();
-            curl_easy_setopt(handle, CURLOPT_URL, url.c_str());
-            if (postBody != nullptr) {
-                curl_easy_setopt(handle, CURLOPT_POST, 1L);
-                curl_easy_setopt(handle, CURLOPT_POSTFIELDS, postBody->c_str());
-                curl_easy_setopt(handle, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(postBody->size()));
-            } else {
-                curl_easy_setopt(handle, CURLOPT_HTTPGET, 1L);
-            }
-            curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, appendToString);
-            curl_easy_setopt(handle, CURLOPT_WRITEDATA, &response.Body);
-            curl_easy_setopt(handle, CURLOPT_HEADERFUNCTION, appendToString);
-            curl_easy_setopt(handle, CURLOPT_HEADERDATA, &response.Headers);
-            curl_easy_setopt(handle, CURLOPT_HTTPHEADER, headerList.get());
-            curl_easy_setopt(handle, CURLOPT_SSL_OPTIONS, (long) CURLSSLOPT_NATIVE_CA);
-            // The token must not follow a redirect to another server.
-            curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 0L);
-            curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, 10L);
-            curl_easy_setopt(handle, CURLOPT_TIMEOUT, 120L);
-            curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
-            curl_easy_setopt(handle, CURLOPT_NOPROGRESS, 0L);
-            curl_easy_setopt(handle, CURLOPT_XFERINFOFUNCTION, abortIfCancelled);
-
-            const CURLcode result = curl_easy_perform(handle);
-            if (result != CURLE_OK) {
-                throw SysMLv2::API::EXCEPTIONS::ConnectionError(
-                    static_cast<SysMLv2::API::EXCEPTIONS::CONNECTION_ERROR_TYPE>(result));
-            }
-            curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &response.Status);
+            response.Status = result.Status;
+            response.Body = result.Body;
+            response.Headers = result.Headers;
             return response;
         }
     }
 
-    HttpTransport curlTransport() {
-        return [](const std::string &url, const std::string &bearerToken) { return curlRequest(url, bearerToken, nullptr); };
+    HttpTransport curlTransport(std::string acceptedCertificateSha256, HttpPerformer performer) {
+        return [fingerprint = std::move(acceptedCertificateSha256), performer = std::move(performer)](const std::string &url, const std::string &bearerToken) {
+            return sendRequest(performer, fingerprint, "GET", url, bearerToken, std::string());
+        };
     }
 
-    HttpPostTransport curlPostTransport() {
-        return [](const std::string &url, const std::string &bearerToken, const std::string &body) { return curlRequest(url, bearerToken, &body); };
+    HttpPostTransport curlPostTransport(std::string acceptedCertificateSha256, HttpPerformer performer) {
+        return [fingerprint = std::move(acceptedCertificateSha256), performer = std::move(performer)](const std::string &url, const std::string &bearerToken, const std::string &body) {
+            return sendRequest(performer, fingerprint, "POST", url, bearerToken, body);
+        };
     }
 }

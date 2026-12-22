@@ -31,6 +31,7 @@
 #include <sysmlv2/service/online/SysMLAPIImplementation.h>
 #include <sysmlv2/service/online/HttpException.h>
 #include <sysmlv2/service/online/ConnectionError.h>
+#include <sysmlv2/service/online/CertificateError.h>
 #include <boost/uuid/uuid_io.hpp>
 #include <boost/lexical_cast.hpp>
 #include <cstdio>
@@ -134,7 +135,15 @@ namespace {
 
 namespace StructuraSystems::Client {
     CommunicationService::CommunicationService(std::string serverAddress) :
-        CommunicationService(std::move(serverAddress), curlTransport()) {
+        CommunicationService(std::move(serverAddress), std::string()) {
+    }
+
+    CommunicationService::CommunicationService(std::string serverAddress, std::string acceptedCertificateSha256, HttpPerformer performer) :
+        CommunicationService(std::move(serverAddress), curlTransport(acceptedCertificateSha256, performer),
+                             curlPostTransport(acceptedCertificateSha256, performer)) {
+        AcceptedCertificate = std::move(acceptedCertificateSha256);
+        if (!AcceptedCertificate.empty())
+            APIImplementation->setAcceptedCertificate(AcceptedCertificate);
     }
 
     CommunicationService::CommunicationService(std::string serverAddress, HttpTransport transport) :
@@ -152,7 +161,20 @@ namespace StructuraSystems::Client {
     std::shared_ptr<CommunicationService> CommunicationService::createIndependentConnection() const {
         auto connection = std::make_shared<CommunicationService>(ServerAddress, Transport, PostTransport);
         connection->BarrierString = BarrierString;
+        // The transports above carry the fingerprint already; the requests of the API implementation need it too, and the
+        // connection is not shared with a thread yet.
+        connection->AcceptedCertificate = AcceptedCertificate;
+        if (!AcceptedCertificate.empty())
+            connection->APIImplementation->setAcceptedCertificate(AcceptedCertificate);
         return connection;
+    }
+
+    const std::string &CommunicationService::acceptedCertificate() const noexcept {
+        return AcceptedCertificate;
+    }
+
+    const std::string &CommunicationService::apiAcceptedCertificate() const noexcept {
+        return APIImplementation->acceptedCertificate();
     }
 
     void CommunicationService::setBearerToken(std::string token) {
@@ -331,6 +353,12 @@ namespace StructuraSystems::Client {
                 default:
                     break;
             }
+        } else if (const auto *certificate = dynamic_cast<const SysMLv2::API::EXCEPTIONS::CertificateError *>(&exception)) {
+            // Before ConnectionError: a CertificateError is one. Nothing of the request (no password, no token) was sent.
+            std::string text = "The certificate of the server is not accepted";
+            if (!certificate->problem().empty())
+                text += " (" + certificate->problem() + ")";
+            return text + ". Nothing was sent to the server. Connect again to review the certificate (disconnect first if you are connected).";
         } else if (dynamic_cast<const SysMLv2::API::EXCEPTIONS::ConnectionError *>(&exception) != nullptr) {
             return std::string("The server is not reachable: ") + exception.what();
         }

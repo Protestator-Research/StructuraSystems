@@ -117,11 +117,12 @@ AppDialog {
 
             Label {
                 Layout.alignment: Qt.AlignTop
-                text: qsTr("Font")
+                text: qsTr("Fonts")
                 color: Theme.textOnSurfaceVariant
             }
             LinkLabel {
                 text: qsTr("<a href=\"https://fonts.google.com/specimen/Roboto\">Roboto</a>, "
+                           + "<a href=\"https://fonts.google.com/specimen/Roboto+Mono\">Roboto Mono</a>, "
                            + "SIL Open Font License 1.1")
             }
         }

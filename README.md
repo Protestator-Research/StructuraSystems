@@ -52,6 +52,7 @@ Notes:
 - On Linux the recipe builds Qt (6.11) from source with `qtdeclarative` and `qtshadertools`, which the Qt Quick UI needs. **The first build takes a long time**; later builds use the Conan cache.
 - The generated environment (`source build/Debug/generators/conanrun.sh`) is required for configuring, building and running: the Qt host tools and the app are linked against shared Conan libraries (e.g. ICU).
 - The password is stored in the OS keychain via [QtKeychain](https://github.com/frankosterfeld/qtkeychain) (fetched by CMake at configure time, so the first configure needs network access). It uses the Credential Manager on Windows and the Keychain on macOS. **On Linux `libsecret-1-dev` (e.g. `sudo apt install libsecret-1-dev`) and D-Bus are required** (the Conan recipe builds Qt with `with_dbus`, which pulls in the D-Bus library), and a running Secret Service (GNOME Keyring, KWallet) at runtime.
+- Servers with a certificate that is not officially valid (e.g. self-signed): the application checks the certificate of an `https://` server with a TLS handshake before any credentials are sent, and shows it in a dialog. The SHA-256 fingerprint of the certificate the user trusts is stored with the remote (`REMOTES/<id>/CERTIFICATE_SHA256`) and discarded when the address changes to another server or the remote is removed; only this exact certificate is accepted afterwards (no automatic login if it changes). A server whose certificate is valid needs none. The checks are made by the sysmllib (`checkServerCertificate`, `performHttpRequest`, since 2612.1), which needs OpenSSL. `http://` addresses are unchanged.
 - File and folder dialogs are the system's own: always on Windows and macOS, on Linux through xdg-desktop-portal (needs `xdg-desktop-portal` and a backend for the desktop, which GNOME and KDE install by default). The application selects Qt's `xdgdesktopportal` platform theme itself and ignores `QT_QPA_PLATFORMTHEME`; start it with `-platformtheme <name>` to choose another theme. If no portal is running when the application starts, the built-in Qt Quick dialog is used.
 - The sources are compiled with `-Wall -Wextra -Wpedantic -Werror`.
 
@@ -92,7 +93,7 @@ Notes:
 - The first run builds Qt and other packages from source if the Artifactory has no binaries for the runner, which can take hours; uploading the packages once (option of the manual run) avoids that.
 - The installers are **not signed**: Windows shows a SmartScreen warning, macOS Gatekeeper blocks the downloaded app (open it with a right click once).
 - The Linux packages are built on Ubuntu 24.04 (glibc 2.39) and run on Ubuntu 24.04 / Debian 13 and newer, not on Debian 12.
-- The installers contain the Material Symbols icons (Apache License 2.0) and the Roboto font (SIL Open Font License 1.1); both licence texts are installed with the third-party licences.
+- The installers contain the Material Symbols icons (Apache License 2.0) and the Roboto and Roboto Mono fonts (SIL Open Font License 1.1); the licence texts are installed with the third-party licences.
 
 ## Project structure
 
@@ -114,10 +115,10 @@ stucturasystems/
   qml/components/                  reusable controls (navigation rail, lists, dialog footer, ...)
   qml/views/                       explorer, online and twin panes, editor, element cards, problems sheet
   qml/dialogs/                     settings, new project, commit, wizard, quit, about, ...
-  fonts/                           Roboto (bundled font files)
+  fonts/                           Roboto and Roboto Mono (bundled font files)
   icons/                           Material Symbols (SVG sources, rendered PNGs, Symbols.qrc)
 ```
 
 ## Icons
 
-The icons are [Material Symbols](https://fonts.google.com/icons) by Google (Outlined, Apache License 2.0, licence text in `stucturasystems/icons/symbols/LICENSE`). The SVG sources are in `stucturasystems/icons/symbols/svg`; `packaging/make_symbols.py` renders them to white 192 px PNGs in `stucturasystems/icons/symbols/png` and writes `stucturasystems/icons/Symbols.qrc` (needs `rsvg-convert`). The PNGs and the `.qrc` are part of the repository, so a normal build needs neither the script nor `rsvg-convert`. The icons are tinted at run time by `qml/components/Icon.qml` and Qt Quick Controls. The font is Roboto (SIL Open Font License 1.1), bundled from `stucturasystems/fonts`.
+The icons are [Material Symbols](https://fonts.google.com/icons) by Google (Outlined, Apache License 2.0, licence text in `stucturasystems/icons/symbols/LICENSE`). The SVG sources are in `stucturasystems/icons/symbols/svg`; `packaging/make_symbols.py` renders them to white 192 px PNGs in `stucturasystems/icons/symbols/png` and writes `stucturasystems/icons/Symbols.qrc` (needs `rsvg-convert`). The PNGs and the `.qrc` are part of the repository, so a normal build needs neither the script nor `rsvg-convert`. The icons are tinted at run time by `qml/components/Icon.qml` and Qt Quick Controls. The fonts are Roboto and, for code, Roboto Mono (both SIL Open Font License 1.1), bundled from `stucturasystems/fonts`.

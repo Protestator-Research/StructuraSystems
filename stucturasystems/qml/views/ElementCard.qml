@@ -618,6 +618,12 @@ Pane {
             font.letterSpacing: Theme.typeBodyMedium.letterSpacing
             font.italic: card.body.length === 0
             onLinkActivated: link => Qt.openUrlExternally(link)
+
+            // Inline code and code blocks in the code font; the importer would use the fixed font of the system.
+            MarkdownCodeFont {
+                textDocument: card.body.length > 0 ? markdownText.textDocument : null
+                fontFamily: Theme.monoFamily
+            }
             TapHandler {
                 onDoubleTapped: card.startEdit()
             }

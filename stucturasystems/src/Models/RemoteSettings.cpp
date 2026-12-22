@@ -2,6 +2,8 @@
 
 #include <QDebug>
 
+#include "ServerKey.h"
+
 namespace StructuraSystems::Client {
     RemoteSettings::RemoteSettings(std::string id, QSettings &settings, CredentialStore &credentials)
         : Id(std::move(id)), Settings(settings), Credentials(credentials) {
@@ -24,7 +26,27 @@ namespace StructuraSystems::Client {
     }
 
     void RemoteSettings::setServerPath(std::string serverPath) {
+        // A certificate that was accepted for another server must never be used for this one.
+        if (!AcceptedCertificate.empty() &&
+            serverKey(QString::fromStdString(ServerPath)) != serverKey(QString::fromStdString(serverPath)))
+            AcceptedCertificate.clear();
         ServerPath = std::move(serverPath);
+    }
+
+    const std::string &RemoteSettings::acceptedCertificate() const {
+        return AcceptedCertificate;
+    }
+
+    void RemoteSettings::setAcceptedCertificate(std::string sha256) {
+        AcceptedCertificate = std::move(sha256);
+    }
+
+    void RemoteSettings::storeAcceptedCertificate() {
+        if (AcceptedCertificate.empty())
+            Settings.remove(key("CERTIFICATE_SHA256"));
+        else
+            Settings.setValue(key("CERTIFICATE_SHA256"), QString::fromStdString(AcceptedCertificate));
+        Settings.sync();
     }
 
     const std::string &RemoteSettings::username() const {
@@ -91,6 +113,7 @@ namespace StructuraSystems::Client {
         Name = Settings.value(key("NAME")).toString().toStdString();
         ServerPath = Settings.value(key("SERVER_PATH")).toString().toStdString();
         Username = Settings.value(key("USERNAME")).toString().toStdString();
+        AcceptedCertificate = Settings.value(key("CERTIFICATE_SHA256")).toString().toStdString();
         RememberPassword = Settings.value(key("REMEMBER_PASSWORD"), true).toBool();
         LoadedUsername = Username;
         LoadedServerPath = ServerPath;
@@ -124,6 +147,10 @@ namespace StructuraSystems::Client {
         Settings.setValue(key("SERVER_PATH"), QString::fromStdString(ServerPath));
         Settings.setValue(key("USERNAME"), QString::fromStdString(Username));
         Settings.setValue(key("REMEMBER_PASSWORD"), RememberPassword);
+        if (AcceptedCertificate.empty())
+            Settings.remove(key("CERTIFICATE_SHA256"));
+        else
+            Settings.setValue(key("CERTIFICATE_SHA256"), QString::fromStdString(AcceptedCertificate));
         Settings.sync();
     }
 
