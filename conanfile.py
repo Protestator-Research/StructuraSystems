@@ -39,7 +39,6 @@ class CppStructuraSystemsRecipe(ConanFile):
         self.requires("yaml-cpp/0.9.0")
         self.requires("openssl/3.6.5")
         self.requires("antlr4-cppruntime/4.13.2", transitive_headers=True)
-
         self.requires("qt/6.12.0")
 
     def config_options(self):
