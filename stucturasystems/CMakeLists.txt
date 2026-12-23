@@ -55,6 +55,8 @@ set(SOURCES
         docs/Docs.qrc
         src/Models/Libraries/CodeScanner.cpp
         src/Models/Libraries/CodeScanner.h
+        src/Models/Libraries/DocumentMerge.cpp
+        src/Models/Libraries/DocumentMerge.h
         src/Models/Libraries/DocumentWorkspace.cpp
         src/Models/Libraries/DocumentWorkspace.h
         src/Models/Libraries/LibraryWorkspace.cpp
@@ -78,6 +80,8 @@ set(SOURCES
         src/Services/CertificatePolicy.cpp
         src/Services/CommitDelta.h
         src/Services/CommitDelta.cpp
+        src/Services/DocumentStructure.h 
+        src/Services/DocumentStructure.cpp
         src/Services/PagedRequest.h
         src/Services/PagedRequest.cpp
         src/Services/entities/DigitalTwin.h
@@ -113,6 +117,7 @@ qt_add_qml_module(StructuraSystems
             qml/components/ButtonBase.qml
             qml/components/Chip.qml
             qml/components/FocusRing.qml
+            qml/components/ContinuedPackagesChip.qml
             qml/components/DialogFooter.qml
             qml/components/Icon.qml
             qml/components/IconToolButton.qml
@@ -148,6 +153,7 @@ qt_add_qml_module(StructuraSystems
             qml/views/ElementCard.qml
             qml/views/ExplorerPane.qml
             qml/views/OnlinePane.qml
+            qml/views/OutlinePanel.qml
             qml/views/ProblemsSheet.qml
             qml/views/StartPage.qml
             qml/views/StatusBar.qml

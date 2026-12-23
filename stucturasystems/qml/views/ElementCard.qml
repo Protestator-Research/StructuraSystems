@@ -18,6 +18,8 @@ Pane {
     required property int problemCount
     required property ElementTreeModel elementTree
     required property int elementCount
+    /** Packages this card continues, as list of {name, row}: row of the card that declares the package first. */
+    property var continuedPackages: []
     /** The document of the card; its last parse supplies the names of the libraries for the code completion. */
     property DocumentModel document
     /** The hits of the find widget of the editor side. Null without a search. */
@@ -258,6 +260,11 @@ Pane {
                     ToolTip.visible: hovered
                     ToolTip.text: Accessible.name
                     ToolTip.delay: Theme.tooltipDelay
+                }
+
+                ContinuedPackagesChip {
+                    packages: card.continuedPackages
+                    onPackageActivated: row => card.packageActivated(row)
                 }
 
                 Item {
