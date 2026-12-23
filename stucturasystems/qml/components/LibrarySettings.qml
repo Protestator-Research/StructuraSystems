@@ -64,7 +64,7 @@ ColumnLayout {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         model: page.libraries.entries
-        ScrollBar.vertical: ScrollBar { }
+        ScrollBar.vertical: ScrollBar { id: listBar }
 
         delegate: RowLayout {
             id: entry
@@ -179,7 +179,7 @@ ColumnLayout {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         model: AppController.remoteUsages
-        ScrollBar.vertical: ScrollBar { }
+        ScrollBar.vertical: ScrollBar { id: usageBar }
 
         delegate: RowLayout {
             id: usage

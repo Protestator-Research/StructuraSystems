@@ -32,6 +32,8 @@ qt_add_executable(LibraryWorkspaceTests
         ${SRC}/Services/BECommunicationService.cpp
         ${SRC}/Services/BECommunicationService.h
         ${SRC}/Services/CommitDelta.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h
         ${SRC}/Services/PagedRequest.cpp
         ${SRC}/Services/entities/DigitalTwin.cpp
         ${SRC}/Services/entities/DigitalTwinRequest.cpp
@@ -67,6 +69,8 @@ qt_add_executable(DocumentWorkspaceBenchmark
         ${SRC}/Services/BECommunicationService.cpp
         ${SRC}/Services/BECommunicationService.h
         ${SRC}/Services/CommitDelta.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h
         ${SRC}/Services/PagedRequest.cpp
         ${SRC}/Services/entities/DigitalTwin.cpp
         ${SRC}/Services/entities/DigitalTwinRequest.cpp
@@ -98,6 +102,8 @@ qt_add_executable(WarmUpTests
         ${SRC}/Services/BECommunicationService.cpp
         ${SRC}/Services/BECommunicationService.h
         ${SRC}/Services/CommitDelta.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h
         ${SRC}/Services/PagedRequest.cpp
         ${SRC}/Services/entities/DigitalTwin.cpp
         ${SRC}/Services/entities/DigitalTwinRequest.cpp
@@ -119,6 +125,8 @@ qt_add_executable(OnlineSyncTests
         tst_OnlineSync.cpp
         ${SRC}/Services/BECommunicationService.cpp
         ${SRC}/Services/CommitDelta.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h
         ${SRC}/Services/PagedRequest.cpp
         ${SRC}/Services/entities/DigitalTwin.cpp
         ${SRC}/Services/entities/DigitalTwinRequest.cpp)
@@ -142,7 +150,10 @@ qt_add_executable(OnlineDocumentTests
         ${SRC}/ViewModels/CompletionEngine.cpp
         ${SRC}/ViewModels/LanguageKeywords.cpp
         ${SRC}/Services/CommitDelta.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h
         ${SRC}/Models/Libraries/CodeScanner.cpp
+        ${SRC}/Models/Libraries/DocumentMerge.cpp
         ${SRC}/Models/Libraries/DocumentWorkspace.cpp
         ${SRC}/Models/Libraries/LibraryWorkspace.cpp
         ${SRC}/Models/Libraries/RemoteLibraries.cpp
@@ -159,7 +170,8 @@ target_link_libraries(OnlineDocumentTests PRIVATE
         Qt6::Core
         Qt6::Test
         yaml-cpp::yaml-cpp
-        sysmllib::sysmllib)
+        sysmllib::sysmllib
+        md4c::md4c)
 
 add_test(NAME OnlineDocumentTests COMMAND OnlineDocumentTests)
 set_tests_properties(OnlineDocumentTests PROPERTIES TIMEOUT 120)
@@ -182,6 +194,8 @@ qt_add_executable(OpenDocumentsModelTests
         ${SRC}/Models/Libraries/WorkspaceConfig.cpp
         ${SRC}/Models/Parser/StructuraSystemsParser.cpp
         ${SRC}/Models/Parser/Markdown/MarkdownParser.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Models/Libraries/DocumentMerge.cpp
         ${CMARK_SOURCES})
 
 # Only the headers of QtQml are needed for the QML registration macros, see OnlineDocumentTests.
@@ -191,7 +205,8 @@ target_link_libraries(OpenDocumentsModelTests PRIVATE
         Qt6::Core
         Qt6::Test
         yaml-cpp::yaml-cpp
-        sysmllib::sysmllib)
+        sysmllib::sysmllib
+        md4c::md4c)
 
 add_test(NAME OpenDocumentsModelTests COMMAND OpenDocumentsModelTests)
 set_tests_properties(OpenDocumentsModelTests PROPERTIES TIMEOUT 120)
@@ -217,6 +232,8 @@ qt_add_executable(DocumentSearchTests
         ${SRC}/Models/Libraries/WorkspaceConfig.cpp
         ${SRC}/Models/Parser/StructuraSystemsParser.cpp
         ${SRC}/Models/Parser/Markdown/MarkdownParser.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Models/Libraries/DocumentMerge.cpp
         ${CMARK_SOURCES})
 
 # Only the headers of QtQml are needed for the QML registration macros, see OnlineDocumentTests.
@@ -226,7 +243,8 @@ target_link_libraries(DocumentSearchTests PRIVATE
         Qt6::Core
         Qt6::Test
         yaml-cpp::yaml-cpp
-        sysmllib::sysmllib)
+        sysmllib::sysmllib
+        md4c::md4c)
 
 add_test(NAME DocumentSearchTests COMMAND DocumentSearchTests)
 set_tests_properties(DocumentSearchTests PROPERTIES TIMEOUT 120)
@@ -235,7 +253,7 @@ set_tests_properties(DocumentSearchTests PROPERTIES TIMEOUT 120)
 qt_add_executable(CodeEditAssistTests
         tst_CodeEditAssist.cpp
         ${SRC}/ViewModels/CodeEditAssist.cpp
-        ${SRC}/ViewModels/CodeEditAssist.h)
+        ${SRC}/ViewModels/CodeEditAssist.h)        
 
 # Only the headers of QtQml are needed for the QML registration macros, see OnlineDocumentTests.
 target_include_directories(CodeEditAssistTests PRIVATE $<TARGET_PROPERTY:Qt6::Qml,INTERFACE_INCLUDE_DIRECTORIES>)
@@ -254,7 +272,9 @@ qt_add_executable(CompletionEngineTests
         ${SRC}/ViewModels/CompletionEngine.cpp
         ${SRC}/ViewModels/CompletionEngine.h
         ${SRC}/ViewModels/LanguageKeywords.cpp
-        ${SRC}/ViewModels/LanguageKeywords.h)
+        ${SRC}/ViewModels/LanguageKeywords.h
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h)
 
 target_link_libraries(CompletionEngineTests PRIVATE
         Qt6::Core
@@ -284,9 +304,13 @@ qt_add_executable(StandardFormatTests
         ${SRC}/Services/BECommunicationService.cpp
         ${SRC}/Services/BECommunicationService.h
         ${SRC}/Services/CommitDelta.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h
         ${SRC}/Services/PagedRequest.cpp
         ${SRC}/Services/entities/DigitalTwin.cpp
         ${SRC}/Services/entities/DigitalTwinRequest.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h
         ${CMARK_SOURCES})
 
 target_link_libraries(StandardFormatTests PRIVATE
@@ -305,7 +329,9 @@ qt_add_executable(NameIndexStageTests
         ${SRC}/ViewModels/CompletionEngine.cpp
         ${SRC}/ViewModels/CompletionEngine.h
         ${SRC}/ViewModels/LanguageKeywords.cpp
-        ${SRC}/ViewModels/LanguageKeywords.h)
+        ${SRC}/ViewModels/LanguageKeywords.h
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h)
 
 target_link_libraries(NameIndexStageTests PRIVATE
         Qt6::Core
@@ -314,6 +340,43 @@ target_link_libraries(NameIndexStageTests PRIVATE
 
 add_test(NAME NameIndexStageTests COMMAND NameIndexStageTests)
 set_tests_properties(NameIndexStageTests PROPERTIES TIMEOUT 60)
+
+# How text blocks of one document relate to each other (continued packages, SysML on KerML, forward references, per-row models).
+# Characterization of DocumentWorkspace; uses a tiny standard library, so it is fast.
+qt_add_executable(DocumentMergeTests
+        tst_DocumentMerge.cpp
+        ${SRC}/Models/Libraries/CodeScanner.cpp
+        ${SRC}/Models/Libraries/CodeScanner.h
+        ${SRC}/Models/Libraries/DocumentWorkspace.cpp
+        ${SRC}/Models/Libraries/DocumentWorkspace.h
+        ${SRC}/Models/Libraries/LibraryWorkspace.cpp
+        ${SRC}/Models/Libraries/LibraryWorkspace.h
+        ${SRC}/Models/Libraries/RemoteLibraries.cpp
+        ${SRC}/Models/Libraries/RemoteLibraries.h
+        ${SRC}/Models/Libraries/WorkspaceConfig.cpp
+        ${SRC}/Models/Libraries/WorkspaceConfig.h
+        ${SRC}/Models/Parser/Markdown/MarkdownParser.cpp
+        ${SRC}/ViewModels/CompletionEngine.cpp
+        ${SRC}/ViewModels/LanguageKeywords.cpp
+        ${SRC}/Services/BECommunicationService.cpp
+        ${SRC}/Services/BECommunicationService.h
+        ${SRC}/Services/CommitDelta.cpp
+        ${SRC}/Services/PagedRequest.cpp
+        ${SRC}/Services/entities/DigitalTwin.cpp
+        ${SRC}/Services/entities/DigitalTwinRequest.cpp
+        ${SRC}/Services/DocumentStructure.cpp
+        ${SRC}/Services/DocumentStructure.h
+        ${CMARK_SOURCES})
+
+target_link_libraries(DocumentMergeTests PRIVATE
+        Qt6::Core
+        Qt6::Test
+        sysmllib::sysmllib
+        CURL::libcurl
+        nlohmann_json::nlohmann_json)
+
+add_test(NAME DocumentMergeTests COMMAND DocumentMergeTests)
+set_tests_properties(DocumentMergeTests PROPERTIES TIMEOUT 120)
 
 # ctest starts the executable without the environment of the Conan build, so the shared libraries it needs (sysmllib and its
 # dependencies, Qt) are put on the PATH of the test. The directories come from the variables the Conan CMake generator sets

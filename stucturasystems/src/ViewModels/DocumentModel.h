@@ -6,8 +6,12 @@
 #define STRUCTURASYSTEMS_DOCUMENTMODEL_H
 
 #include <memory>
+#include <string>
+#include <QHash>
+#include <QSet>
 #include <vector>
 #include <QAbstractListModel>
+#include <QByteArray>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -15,6 +19,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include "../Services/CommitDelta.h"
+#include "../Services/DocumentStructure.h"
 #include "ElementTreeModel.h"
 #include "ProblemListModel.h"
 
@@ -38,27 +43,41 @@ namespace StructuraSystems::Client {
      * Input of one parser run for a single textual element. Plain data, so it can be handed to a worker thread.
      */
     struct ParseInput {
-        int Row = -1;
+        int Row = -1;      ///< Row at the time of DocumentModel::parseInputs; only the key towards the DocumentWorkspace, not kept in the result
         QString Language;  ///< Normalized language ("SysMLv2" or "KerML")
         std::string Body;
+        QString ElementId; ///< Id of the TextualRepresentation of the row; the result is bound to it, so cards may move while the parser runs
+        /**
+         * DocumentModel::contentEpoch() when the inputs were collected, -1 if unknown (inputs built by hand). Only if every input
+         * has an epoch and an element id, the result carries a fingerprint and can be recognized as stale.
+         */
+        qint64 Epoch = -1;
     };
 
     /**
      * Result of a parser run. Plain data, produced by DocumentModel::runParser and applied by DocumentModel::applyParseResult.
+     * Everything that belongs to a card is bound to the element id of the card (ParseInput::ElementId), not to a row index.
      */
     struct ParseResult {
+        /** Problem::ElementId is set for the problems of a card (empty: the whole document); Problem::Row is only set by applyParseResult. */
         QList<Problem> Problems;
-        QHash<int, QList<ElementTreeNode>> ElementTrees;   ///< Root namespace and its owned elements per ParseInput::Row, only for error-free rows
-        /**
-         * The elements of the parsed texts. They are only counted and kept while the document is open; the model of a closed
-         * document is taken apart when its workspace is recycled, so it must not be walked after that. (The element trees
-         * above are plain data, made while the workspace was locked.)
-         */
-        std::vector<std::shared_ptr<KerML::Entities::Element>> InstanceElements;
+        QHash<QString, QList<ElementTreeNode>> ElementTrees;   ///< Root namespace and its owned elements per ParseInput::ElementId, only for error-free rows
+        /** Serialized document-source elements only (including their roots), never library objects. */
+        std::vector<ParsedElementSnapshot> InstanceElements;
         /** Names are unresolved and the libraries of the project usages on the server are not downloaded yet (see DocumentWorkspace). */
         bool NeedsRemoteDownload = false;
         /** The names of the model (libraries and document) for the code completion, a snapshot of plain data. Null if there is none. */
         std::shared_ptr<const NameIndex> Names;
+        /** True if Epoch and Fingerprint describe the inputs (see ParseInput::Epoch). Without them the result is never stale. */
+        bool HasProvenance = false;
+        qint64 Epoch = -1;           ///< DocumentModel::contentEpoch() of the inputs
+        /**
+         * What the result was computed from: one digest of (element id, language, body) per input, sorted, so the order of the
+         * cards does not matter. The cards refer to each other, so the result is only valid for exactly this set of cards.
+         */
+        QList<QByteArray> Fingerprint;
+        /** A snapshot failure must not prevent the plain-data outline and diagnostics from being applied. */
+        QString InstanceSnapshotError;
     };
 
     /**
@@ -85,6 +104,17 @@ namespace StructuraSystems::Client {
         Q_PROPERTY(bool detached READ detached NOTIFY detachedChanged)
         /** Headings (level 1-3) of all Markdown rows as list of {level, title, row}, used by the [toc] element. */
         Q_PROPERTY(QVariantList tableOfContents READ tableOfContents NOTIFY tableOfContentsChanged)
+        /**
+         * The elements of all SysML/KerML cards as one tree in card order (see DocumentMerge). Packages of the same name in several
+         * cards are one node whose cardRows lists the contributing cards. The pointer never changes.
+         *
+         * Derived from the element trees of the LAST PARSE, not from the current text: a parse result replaces it, moving, inserting
+         * and removing cards re-arranges it (card order decides which card is "first"), but editing a body without a new parse
+         * leaves it describing the old text, like the problems of the parser. A card with syntax errors has no tree and
+         * contributes nothing until it parses, so "first" cards and merge warnings can shift while a card is broken. If a row edit
+         * only changes the rows of the cards, the model is updated in place (dataChanged), otherwise it is reset.
+         */
+        Q_PROPERTY(StructuraSystems::Client::ElementTreeModel *outline READ outline CONSTANT)
     public:
         enum Roles {
             BodyRole = Qt::UserRole + 1,
@@ -95,7 +125,12 @@ namespace StructuraSystems::Client {
             SelectedRole,
             ProblemCountRole,
             ElementTreeRole,
-            ElementCountRole
+            ElementCountRole,
+            /**
+             * QVariantList of {name, row}: the packages of the card that an earlier card declares first (row = current row of that
+             * card). Derived from the trees of the last parse like outline (see there): no tree, no entries.
+             */
+            ContinuedPackagesRole
         };
         Q_ENUM(Roles)
 
@@ -106,11 +141,12 @@ namespace StructuraSystems::Client {
 
         /**
          * Creates a document of an online project, with the elements already downloaded.
+         * The graph is transferred to the document; do not use the same objects as the independent commit base.
          */
         DocumentModel(std::shared_ptr<SysMLv2::REST::Project> project, std::shared_ptr<SysMLv2::REST::Commit> commit,
                       std::vector<std::shared_ptr<KerML::Entities::Element>> elements, QObject *parent = nullptr);
 
-        ~DocumentModel() override = default;
+        ~DocumentModel() override;
 
         int rowCount(const QModelIndex &parent = QModelIndex()) const override;
         QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
@@ -129,6 +165,7 @@ namespace StructuraSystems::Client {
         [[nodiscard]] QString branchName() const;
         [[nodiscard]] bool detached() const;
         [[nodiscard]] QVariantList tableOfContents() const;
+        [[nodiscard]] ElementTreeModel *outline() const;
 
         Q_INVOKABLE void setBody(int row, const QString &body);
         /** @param language one of "Markdown", "YAML", "SysMLv2", "KerML" */
@@ -151,6 +188,14 @@ namespace StructuraSystems::Client {
 
         [[nodiscard]] std::shared_ptr<SysMLv2::REST::Project> getProject() const;
         [[nodiscard]] std::shared_ptr<SysMLv2::REST::Commit> getCommit() const;
+
+        /** All document elements, including the root package, memberships, parsed source dependencies and semantic elements.
+         * The vector is not ordered by row; use the root's ordered relationships or instanceElements().
+         * References are valid only while this document owns the graph.
+         */
+        [[nodiscard]] const std::vector<std::shared_ptr<KerML::Entities::Element>> &documentStructure() const;
+        /** The root of the document structure, also when the document contains no blocks. */
+        [[nodiscard]] std::shared_ptr<KerML::Entities::Element> documentRoot() const;
 
         /**
          * Writes the elements to <basePath>/<project name>. Resets the modified flag on success.
@@ -193,24 +238,57 @@ namespace StructuraSystems::Client {
         void adoptWorkspace(std::shared_ptr<DocumentWorkspace> workspace);
         /** Hands the workspace over (to be recycled when the document is closed). The document creates a new one if it is parsed again. */
         [[nodiscard]] std::shared_ptr<DocumentWorkspace> releaseWorkspace();
-        /** Stores the result of a parser run and updates the per row problem counts. GUI thread only. */
-        void applyParseResult(ParseResult result);
-        /** Synchronous convenience: parseInputs + runParser + applyParseResult. @return the problems found. */
+        /**
+         * Stores the result of a parser run and updates the per row problem counts. GUI thread only.
+         * The result is matched to the cards by element id, so it may be applied after cards were moved, inserted or removed since
+         * parseInputs; what belongs to a card that is gone is dropped.
+         *
+         * A result is stale as a whole if the SysML/KerML cards (element id, language, body; the order and Markdown/YAML cards do
+         * not matter) differ from the ones it was computed from, or if replaceContent was called since. A stale result is not
+         * applied at all: problems, element trees, names and instance elements stay as they were. A result without provenance
+         * (inputs built by hand, see ParseInput::Epoch) is always applied.
+         * @return false if the result was stale and therefore ignored.
+         */
+        bool applyParseResult(ParseResult result);
+        /**
+         * Forgets everything of the last parse: problems, element trees, names and instance elements. For a document that has no
+         * SysML/KerML card left. Emits problemRowsChanged (not problemsChanged) if there were problems.
+         */
+        void clearParseResults();
+        /** Incremented by replaceContent; a parse that started before is stale even if ids and texts are equal. */
+        [[nodiscard]] qint64 contentEpoch() const;
+        /** Synchronous convenience: parseInputs + runParser + applyParseResult. @return problems() */
         QList<Problem> parse();
+        /**
+         * The problems of the parser followed by the warnings about names that several cards declare ("'A::X' is also declared in
+         * card 1", severity 2, on the later card). The latter are derived data: recomputed from the trees of the last parse
+         * (see outline) on every parse result and row edit, not from edited text; a card without tree (syntax errors, not parsed
+         * yet) takes no part, so the warnings can change while a card is broken.
+         */
         [[nodiscard]] QList<Problem> problems() const;
         /**
          * The names of the model as of the last parse, for the code completion. Plain data that can be read on the GUI thread
          * while the document is parsed again. Null before the first parse.
          */
         [[nodiscard]] std::shared_ptr<const NameIndex> nameIndex() const;
-        [[nodiscard]] const std::vector<std::shared_ptr<KerML::Entities::Element>> &instanceElements() const;
+        /** Persistable parsed elements in current card order, derived from Elements, not a second owned graph.
+         *  Removing a code source or converting it to text invalidates its preview and
+         *  the previews of dependent sources, not those of independent cards.
+         *  Returned pointers are valid only while their source graph is retained by this document.
+         */
+        [[nodiscard]] std::vector<std::shared_ptr<KerML::Entities::Element>> instanceElements() const;
+        /** Parsed elements of a particular TextualRepresentation, identified by its UUID. */
+        [[nodiscard]] std::vector<std::shared_ptr<KerML::Entities::Element>> instanceElementsForCard(const QString &cardId) const;
 
         /**
          * First half of a commit (GUI thread): the changes between the state of the branch on the server and this document.
          * A commit only contains what is created, changed or deleted; see computeCommitDelta for the rules.
          * @param base The elements at the head of the branch on the server, empty for a branch without commits.
+         * @param includeAutomaticStructure Explicitly allow publishing an otherwise unmodified, automatically initialized structure.
+         *        Normally the initialization alone is not a change to commit. An initial local upload always includes the structure.
          */
-        [[nodiscard]] CommitDelta commitDelta(const std::vector<std::shared_ptr<KerML::Entities::Element>> &base) const;
+        [[nodiscard]] CommitDelta commitDelta(const std::vector<std::shared_ptr<KerML::Entities::Element>> &base,
+                                              bool includeAutomaticStructure = false) const;
 
         /** Second half of a commit (GUI thread): takes over the commit the backend returned. */
         void applyCommit(std::shared_ptr<SysMLv2::REST::Commit> commit);
@@ -250,6 +328,13 @@ namespace StructuraSystems::Client {
         void edited();
         /** Emitted after a parse result was applied. */
         void problemsChanged();
+        /**
+         * Emitted when stored problems only changed their row or were dropped because the cards were moved, inserted or removed
+         * (not for a parse result or replaceContent, which emit problemsChanged). Read the new state with problems().
+         */
+        void problemRowsChanged();
+        /** A structural operation was refused; the rows and modified flag are unchanged. */
+        void structureOperationFailed(const QString &message);
 
     private:
         struct Row {
@@ -259,29 +344,59 @@ namespace StructuraSystems::Client {
             ElementTreeModel *ElementTree = nullptr;   ///< Owned by the DocumentModel (QObject parent)
             QString HeaderTitle;
             QString HeaderAuthor;
+            QVariantList ContinuedPackages;   ///< Role ContinuedPackagesRole, set by remergeOutline
         };
 
         void loadRows();
         /** Gives the workspace the project and commit whose usages it may use. */
         void syncRemote();
         void updateHeader(Row &row) const;
-        void syncElementOrder();
+        /** Initializes the root in Elements without marking the document modified. */
+        void initializeDocumentStructure();
+        /** Releases the document-owned graph, not the parser workspace or the server base. */
+        void releaseDocumentElements();
+        /** Applies worker-thread snapshots through the document structure service. */
+        void replaceInstanceElements(const std::vector<ParsedElementSnapshot> &snapshots);
+        /** Opt-in diagnostic of the actual semantic graph, not the cached outline. */
+        void traceInstanceElements(const char *event) const;
         void rebuildTableOfContents();
         void setModified(bool modified);
         void markEdited(int row, const QList<int> &roles);
         [[nodiscard]] bool validRow(int row) const;
+        /**
+         * Sets Problem::Row of the stored problems from their element id and the ProblemCount of the rows; drops the problems of
+         * cards that are gone. Call after the rows were changed.
+         * @return true if a problem was moved or dropped; the caller emits the signal that fits.
+         */
+        bool remapProblems();
+        /**
+         * Merges the element trees the cards hold now (in card order, see DocumentMerge) and updates the outline, the continued
+         * packages of the cards and the merge warnings (MergeProblems, with their rows and card numbers). Cheap plain-data work, call
+         * whenever the trees or the order of the cards may have changed, before remapProblems (which counts the problems per card).
+         * @return true if the merge warnings changed (also only their row or card number).
+         */
+        bool remergeOutline();
+        /** remergeOutline and remapProblems after the rows were changed by the user; emits problemRowsChanged if something changed. */
+        void followRowChange();
+        /** Drops the problems and the element tree of the card at @p row (it is no code card any more); emits problemRowsChanged if a problem went. */
+        void dropResultsOf(int row);
 
         std::shared_ptr<SysMLv2::REST::Project> Project;
         std::shared_ptr<SysMLv2::REST::Commit> Commit;
         std::vector<std::shared_ptr<KerML::Entities::Element>> Elements;
+        // Alias to an element of Elements, not a separate graph.
+        std::shared_ptr<KerML::Entities::Element> DocumentRoot;
+        bool AutomaticStructurePending = false;
         std::vector<Row> Rows;
         std::shared_ptr<DocumentWorkspace> Workspace;
         std::shared_ptr<LibraryWorkspace> Libraries;
         QString OwnFile;
         std::shared_ptr<RemoteLibraries> Remote;
-        std::vector<std::shared_ptr<KerML::Entities::Element>> InstanceElements;
         QList<Problem> ParserProblems;
+        QList<Problem> MergeProblems;     ///< Derived from the trees by remergeOutline, never kept across a change
+        ElementTreeModel *Outline = nullptr;   ///< Owned by the DocumentModel (QObject parent)
         std::shared_ptr<const NameIndex> Names;
+        qint64 ContentEpoch = 0;
         bool Modified = false;
         bool IsOnline = false;
         bool IsLocalFile = false;

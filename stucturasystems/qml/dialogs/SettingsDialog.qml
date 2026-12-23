@@ -27,6 +27,7 @@ AppDialog {
         directory.text = settings.workingDirectory
         autoConnect.checked = settings.autoConnect
         theme.currentIndex = settings.themeMode
+        startView.currentIndex = settings.startView
         libraries.refresh()
     }
 
@@ -68,6 +69,8 @@ AppDialog {
         anchors.fill: parent
         contentWidth: availableWidth
         clip: true
+        // The content is never wider than the view; the (invisible) horizontal bar would cover the bottom of the last control and take its clicks.
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
         ColumnLayout {
             width: scroll.availableWidth
@@ -88,6 +91,19 @@ AppDialog {
                     iconSource: Theme.iconOpenFolder
                     tip: qsTr("Browse…")
                     onClicked: folderDialog.open()
+                }
+            }
+            // Three segments need about 340px, so the label sits above the control to fit the 520px dialog.
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Label {
+                    text: qsTr("Start with")
+                    color: Theme.textSecondary
+                }
+                SegmentedControl {
+                    id: startView
+                    model: [qsTr("Last used"), qsTr("Local projects"), qsTr("Online projects")]
                 }
             }
 
@@ -144,6 +160,7 @@ AppDialog {
         settings.workingDirectory = directory.text.trim()
         settings.autoConnect = autoConnect.checked
         settings.themeMode = theme.currentIndex
+        settings.startView = startView.currentIndex
         settings.save()
         // The connection settings may have been changed: a failed automatic connect may be tried again.
         AppController.resetAutoConnectFailure()

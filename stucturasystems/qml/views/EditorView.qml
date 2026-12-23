@@ -15,6 +15,8 @@ Item {
     readonly property bool locked: AppController.busy || (document !== null && (document.detached || document.readOnly))
     readonly property int sideMargin: Theme.spacingXl
 
+    /** Whether the outline panel is shown. */
+    property bool outlineOpen: false
     property int _pendingEditRow: -1
     property int _flashRow: -1
     property int _scrollRow: -1
@@ -175,7 +177,10 @@ Item {
     ListView {
         id: list
 
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.right: outlinePanel.visible ? outlinePanel.left : parent.right
         model: view.document
         clip: true
         topMargin: Theme.spacingS
@@ -209,6 +214,7 @@ Item {
             required property int problemCount
             required property ElementTreeModel elementTree
             required property int elementCount
+            required property var continuedPackages
 
             width: list.width
             height: card.implicitHeight + divider.implicitHeight
@@ -226,6 +232,7 @@ Item {
                 problemCount: delegate.problemCount
                 elementTree: delegate.elementTree
                 elementCount: delegate.elementCount
+                continuedPackages: delegate.continuedPackages
                 document: view.document
                 search: view.search
                 tableOfContents: view.document ? view.document.tableOfContents : []
@@ -270,8 +277,25 @@ Item {
         }
     }
 
+    // ---------------------------------------------------------------- outline
+    OutlinePanel {
+        id: outlinePanel
+
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.right: parent.right
+        width: Math.min(320, Math.round(view.width * 0.5))
+        visible: view.outlineOpen && view.document !== null
+        outline: view.document ? view.document.outline : null
+        onNodeActivated: row => view.scrollToRow(row)
+        onCloseRequested: {
+            view.outlineOpen = false
+            outlineButton.forceActiveFocus()
+        }
+    }
+
     Label {
-        anchors.centerIn: parent
+        anchors.centerIn: list
         visible: view.document !== null && view.document.count === 0
         text: qsTr("This document is empty. Use \"New element\" to add content.")
         color: Theme.textOnSurfaceVariant
@@ -281,7 +305,7 @@ Item {
     ExtendedFab {
         id: fab
 
-        anchors.right: parent.right
+        anchors.right: list.right
         anchors.bottom: parent.bottom
         anchors.margins: Theme.spacingL
         text: qsTr("New element")
