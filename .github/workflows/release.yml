@@ -60,7 +60,7 @@ jobs:
 
   windows:
     needs: version
-    runs-on: windows-latest
+    runs-on: WinLargerRunner
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
@@ -89,6 +89,7 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          CONAN_HOME: C:\c2
         run: |
           version_arg=()
           if [ -n "$VERSION" ]; then version_arg=(--version="$VERSION"); fi
