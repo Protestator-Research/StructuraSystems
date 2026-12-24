@@ -82,10 +82,10 @@ namespace StructuraSystems::Client {
     }
 
     QString SettingsController::addRemote(const QString &name, const QString &serverPath, const QString &username,
-                                          const QString &password, bool rememberPassword) {
+                                          const QString &password, bool rememberPassword, const QString &certificateSha256) {
         const auto keychainWasAvailable = keychainAvailable();
         const auto result = Settings.addRemote(name.toStdString(), serverPath.toStdString(), username.toStdString(),
-                                               password.toStdString(), rememberPassword);
+                                               password.toStdString(), rememberPassword, certificateSha256.toStdString());
         if (keychainWasAvailable != keychainAvailable())
             emit keychainAvailableChanged();
         if (!result.ok())
@@ -96,17 +96,42 @@ namespace StructuraSystems::Client {
 
     QString SettingsController::updateRemote(const QString &id, const QString &name, const QString &serverPath,
                                              const QString &username, const QString &password, bool passwordEdited,
-                                             bool rememberPassword) {
+                                             bool rememberPassword, const QString &certificateSha256) {
         const auto keychainWasAvailable = keychainAvailable();
         const auto result = Settings.updateRemote(id.toStdString(), name.toStdString(), serverPath.toStdString(),
                                                   username.toStdString(), password.toStdString(), passwordEdited,
-                                                  rememberPassword);
+                                                  rememberPassword, certificateSha256.toStdString());
         if (keychainWasAvailable != keychainAvailable())
             emit keychainAvailableChanged();
         if (!result.ok())
             return remoteErrorText(result.Error);
         remotesUpdated();
         return {};
+    }
+
+    QString SettingsController::remoteProblem(const QString &id, const QString &serverPath, const QString &username) const {
+        if (!id.isEmpty() && !hasRemote(id))
+            return remoteErrorText(SettingsModel::RemoteError::NotFound);
+        return remoteErrorText(Settings.validateRemote(serverPath.toStdString(), username.toStdString(), id.toStdString()));
+    }
+
+    bool SettingsController::remoteAddressChanged(const QString &id, const QString &serverPath) const {
+        const auto *remote = Settings.findRemote(id.toStdString());
+        return remote == nullptr || serverKey(QString::fromStdString(remote->serverPath())) != serverKey(serverPath);
+    }
+
+    QString SettingsController::acceptedCertificate(const QString &id) const {
+        const auto *remote = Settings.findRemote(id.toStdString());
+        return remote ? QString::fromStdString(remote->acceptedCertificate()) : QString();
+    }
+
+    QString SettingsController::remoteServerPath(const QString &id) const {
+        const auto *remote = Settings.findRemote(id.toStdString());
+        return remote ? QString::fromStdString(remote->serverPath()) : QString();
+    }
+
+    bool SettingsController::setAcceptedCertificate(const QString &id, const QString &sha256) {
+        return Settings.setAcceptedCertificate(id.toStdString(), sha256.toStdString()).ok();
     }
 
     QString SettingsController::removeRemote(const QString &id) {

@@ -55,16 +55,38 @@ namespace StructuraSystems::Client {
         [[nodiscard]] QString activeRemoteId() const;
         [[nodiscard]] QString activeRemoteName() const;
 
-        /** Adds a remote and makes it the active one if it is the first. @return an empty string or the error text. */
+        /**
+         * Adds a remote and makes it the active one if it is the first. @return an empty string or the error text.
+         * @param certificateSha256 Fingerprint of the certificate the user accepted for the address, empty if none.
+         */
         Q_INVOKABLE QString addRemote(const QString &name, const QString &serverPath, const QString &username,
-                                      const QString &password, bool rememberPassword);
+                                      const QString &password, bool rememberPassword,
+                                      const QString &certificateSha256 = QString());
         /**
          * Changes a remote. The password is only replaced if passwordEdited is true, so the dialog never has to read it.
+         * The accepted certificate stays unless the address becomes another server; a non-empty certificateSha256 replaces it.
          * @return an empty string or the error text.
          */
         Q_INVOKABLE QString updateRemote(const QString &id, const QString &name, const QString &serverPath,
                                          const QString &username, const QString &password, bool passwordEdited,
-                                         bool rememberPassword);
+                                         bool rememberPassword, const QString &certificateSha256 = QString());
+        /**
+         * What adding (id empty) or changing a remote would be refused for, without changing anything; an empty string if
+         * nothing. Lets the dialog avoid asking the user about a certificate for an input that is refused anyway.
+         */
+        Q_INVOKABLE QString remoteProblem(const QString &id, const QString &serverPath, const QString &username) const;
+        /** @return true if the address is another server (serverKey()) than the one of the remote, or there is no such remote. */
+        Q_INVOKABLE bool remoteAddressChanged(const QString &id, const QString &serverPath) const;
+        /** Fingerprint of the certificate accepted for a remote, empty if none or no such remote. */
+        [[nodiscard]] QString acceptedCertificate(const QString &id) const;
+        /** Server address of a remote, empty if there is no such remote. */
+        [[nodiscard]] QString remoteServerPath(const QString &id) const;
+        /**
+         * Stores (or deletes, with an empty value) the accepted certificate of a remote. Not a change of the remote list: nothing
+         * is shown from it, so remotesChanged is not emitted (it would allow automatic connection attempts again).
+         * @return false if there is no such remote.
+         */
+        bool setAcceptedCertificate(const QString &id, const QString &sha256);
         /** Removes a remote including its keychain entry. @return an empty string or the error text. */
         Q_INVOKABLE QString removeRemote(const QString &id);
         /** Makes the remote the active one. Connecting is up to the caller (AppController::selectRemote). */

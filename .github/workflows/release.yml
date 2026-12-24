@@ -1,7 +1,7 @@
 name: Release
 
 # Builds the installers (Windows NSIS, macOS DMG, Linux DEB + AppImage) for every push to a release branch "v<major>.<minor>.<patch>"
-# (e.g. v2611.1.0) and attaches them to a draft release "<major>.<minor>.<patch>" (tag name without the "v").
+# (e.g. v2612.1.0) and attaches them to a draft release "<major>.<minor>.<patch>" (tag name without the "v").
 # Every further push to the branch replaces the installers of the draft. Publishing the draft is a manual step.
 #
 # workflow_dispatch builds the installers of the selected ref without creating a release. It can also upload the freshly
@@ -50,7 +50,7 @@ jobs:
               release="true"
             fi
           elif [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
-            echo "::error::The branch '${branch}' starts with 'v' but is not a release branch. Release branches are named v<major>.<minor>.<patch>, e.g. v2611.1.0."
+            echo "::error::The branch '${branch}' starts with 'v' but is not a release branch. Release branches are named v<major>.<minor>.<patch>, e.g. v2612.1.0."
             exit 1
           else
             echo "Manual run on '${branch}': the default version of CMakeLists.txt is used, no release is created."
@@ -60,21 +60,25 @@ jobs:
 
   windows:
     needs: version
-    runs-on: windows-latest
+    runs-on: WinLargerRunner
     timeout-minutes: 360
+    env:
+      # Short Conan home: the Qt build from source exceeds the Windows path limit below the default "C:\Users\<user>\.conan2".
+      # It is set for the whole job, because the profile, the remotes and the restored package cache live in the Conan home;
+      # setting it for the build step only lets Conan start with an empty home (no default profile, no remote, no packages).
+      CONAN_HOME: C:\c2
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          token: ${{ secrets.PAT_RESOURCES_PR }}
       - name: prepare runner
         shell: bash
         run: |
           python -m pip install --upgrade conan pillow
-          conan profile detect
-          conan remote add protestator-conan "$ARTIFACTORY_URL"
+          git config --global core.longpaths true
+          conan profile detect --force
+          conan remote add --force protestator-conan "$ARTIFACTORY_URL"
           conan remote login -p "$ARTIFACTORY_TOKEN" protestator-conan "$ARTIFACTORY_USER"
-          conan remote remove conancenter
+          conan remote remove conancenter || true
+          echo "Conan home: $(conan config home)"
           if ! command -v makensis >/dev/null 2>&1 && [ ! -f "/c/Program Files (x86)/NSIS/makensis.exe" ]; then
             choco install nsis -y --no-progress
           fi
@@ -83,7 +87,8 @@ jobs:
         id: conan-cache
         uses: actions/cache/restore@v4
         with:
-          path: ~/.conan2/p
+          # Has to be the package folder of CONAN_HOME, in the restore and in the save step.
+          path: C:\c2\p
           key: conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-${{ github.run_id }}
           restore-keys: |
             conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-
@@ -95,7 +100,9 @@ jobs:
         run: |
           version_arg=()
           if [ -n "$VERSION" ]; then version_arg=(--version="$VERSION"); fi
-          conan build . "${version_arg[@]}" -s build_type=Release --build=missing
+          # The detected MSVC profile defaults to C++14, but Qt and ANTLR need at least C++17 (the project itself is C++20).
+          # -s:a is used because Qt is also a tool requirement (build context), so the setting must apply to all contexts.
+          conan build . "${version_arg[@]}" -s build_type=Release -s:a compiler.cppstd=20 --build=missing
       - name: clean Conan build folders
         if: ${{ !cancelled() }}
         shell: bash
@@ -104,7 +111,7 @@ jobs:
         if: ${{ !cancelled() && steps.conan-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
-          path: ~/.conan2/p
+          path: C:\c2\p
           key: conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-${{ github.run_id }}
       - name: package
         # The Conan build environment provides the CMake of the recipe (tool_requires), which configured the build.
@@ -136,9 +143,6 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          token: ${{ secrets.PAT_RESOURCES_PR }}
       - name: prepare runner
         run: |
           brew install autoconf automake libtool pkgconf || true
@@ -202,9 +206,6 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          token: ${{ secrets.PAT_RESOURCES_PR }}
       - name: prepare runner
         run: |
           sudo apt update && sudo apt -y install make autoconf python3 python3-pip python3-venv libgl-dev libgl1-mesa-dev xkb-data libx11-xcb-dev libfontenc-dev libxaw7-dev libxcomposite-dev libxcursor-dev libxdamage-dev libxfixes-dev libxi-dev libxinerama-dev libxkbfile-dev libxmu-dev libxmuu-dev libxpm-dev libxrandr-dev libxres-dev libxss-dev libxtst-dev libxv-dev libxxf86vm-dev libxcb-glx0-dev libxcb-render-util0-dev libxcb-xkb-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-keysyms1-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-sync-dev libxcb-xfixes0-dev libxcb-xinerama0-dev libxcb-dri3-dev libxcb-cursor-dev libxcb-dri2-0-dev libxcb-dri3-dev libxcb-present-dev libxcb-composite0-dev libxcb-ewmh-dev libxcb-res0-dev libxcb-util-dev uuid-dev libsecret-1-dev file dpkg-dev fakeroot binutils desktop-file-utils squashfs-tools

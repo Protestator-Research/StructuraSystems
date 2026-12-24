@@ -4,5 +4,9 @@
         <file>Roboto-Medium.ttf</file>
         <file>Roboto-Bold.ttf</file>
         <file>Roboto-Italic.ttf</file>
+        <file>RobotoMono-Regular.ttf</file>
+        <file>RobotoMono-Italic.ttf</file>
+        <file>RobotoMono-Bold.ttf</file>
+        <file>RobotoMono-BoldItalic.ttf</file>
     </qresource>
 </RCC>

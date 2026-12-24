@@ -145,8 +145,23 @@ namespace StructuraSystems::Client {
         return RemoteError::None;
     }
 
+    SettingsModel::RemoteError SettingsModel::validateRemote(const std::string &serverPath, const std::string &username,
+                                                             const std::string &ignoreId) const {
+        return validate(trimmed(serverPath), username, ignoreId);
+    }
+
+    SettingsModel::RemoteResult SettingsModel::setAcceptedCertificate(const std::string &id, std::string sha256) {
+        auto *remote = findRemote(id);
+        if (!remote)
+            return {RemoteError::NotFound, id};
+        remote->setAcceptedCertificate(std::move(sha256));
+        remote->storeAcceptedCertificate();
+        return {RemoteError::None, id};
+    }
+
     SettingsModel::RemoteResult SettingsModel::addRemote(std::string name, std::string serverPath, std::string username,
-                                                         std::string password, bool rememberPassword) {
+                                                         std::string password, bool rememberPassword,
+                                                         std::string certificateSha256) {
         // A keychain access of another call is still running (it spins an event loop): the list must not change under it.
         if (KeychainBusy > 0)
             return {RemoteError::Busy, ""};
@@ -161,6 +176,7 @@ namespace StructuraSystems::Client {
         auto remote = createRemote(id);
         remote->setName(name.empty() ? defaultName(serverPath) : name);
         remote->setServerPath(serverPath);
+        remote->setAcceptedCertificate(std::move(certificateSha256));
         remote->setUsername(username);
         remote->setRememberPassword(rememberPassword);
         remote->setPassword(std::move(password));
@@ -178,7 +194,8 @@ namespace StructuraSystems::Client {
 
     SettingsModel::RemoteResult SettingsModel::updateRemote(const std::string &id, std::string name, std::string serverPath,
                                                             std::string username, std::string password,
-                                                            bool passwordEdited, bool rememberPassword) {
+                                                            bool passwordEdited, bool rememberPassword,
+                                                            std::string certificateSha256) {
         auto *remote = findRemote(id);
         if (!remote)
             return {RemoteError::NotFound, id};
@@ -192,7 +209,9 @@ namespace StructuraSystems::Client {
             return {error, id};
 
         remote->setName(name.empty() ? defaultName(serverPath) : name);
-        remote->setServerPath(serverPath);
+        remote->setServerPath(serverPath); // discards the accepted certificate if this is another server
+        if (!certificateSha256.empty())
+            remote->setAcceptedCertificate(std::move(certificateSha256));
         remote->setUsername(username);
         remote->setRememberPassword(rememberPassword);
         if (passwordEdited)

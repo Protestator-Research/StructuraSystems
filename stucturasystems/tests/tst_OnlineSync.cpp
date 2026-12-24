@@ -20,11 +20,14 @@
 #include <sysmlv2/rest/entities/CommitRequest.h>
 #include <sysmlv2/rest/entities/Project.h>
 #include <sysmlv2/rest/serialization/SysMLv2Deserializer.h>
+#include <sysmlv2/service/online/CertificateError.h>
+#include <sysmlv2/service/online/ConnectionError.h>
 #include <sysmlv2/service/online/HttpException.h>
 
 #include <QtTest>
 
 #include "../src/Services/BECommunicationService.h"
+#include "../src/Services/CertificatePolicy.h"
 #include "../src/Services/CommitDelta.h"
 #include "../src/Services/PagedRequest.h"
 
@@ -93,6 +96,41 @@ namespace {
     };
 
     const std::string SERVER = "http://server.test:8088";
+
+    /** A SHA-256 fingerprint in the canonical notation: 32 pairs of the digits, separated by colons. */
+    std::string fingerprintOf(const std::string &pair) {
+        std::string text;
+        for (int i = 0; i < 32; ++i)
+            text += (i == 0 ? "" : ":") + pair;
+        return text;
+    }
+
+    /** Remembers the requests that reach the "network" and answers each with an empty list. */
+    struct RecordingPerformer {
+        std::vector<SysMLv2::API::HttpRequestParameters> Requests;
+        /** IsCancelled of every request, evaluated while the request was running (the cancellation is per thread). */
+        std::vector<bool> Cancelled;
+
+        HttpPerformer performer() {
+            return [this](const SysMLv2::API::HttpRequestParameters &parameters) {
+                Requests.push_back(parameters);
+                Cancelled.push_back(parameters.IsCancelled && parameters.IsCancelled());
+                SysMLv2::API::HttpResult result;
+                result.Status = 200;
+                result.Body = "[]";
+                result.Headers = "HTTP/1.1 200 OK\r\n\r\n";
+                return result;
+            };
+        }
+    };
+
+    SysMLv2::API::CertificateCheck checkResult(SysMLv2::API::CertificateTrust trust, bool changed = false, const std::string &sha256 = "") {
+        SysMLv2::API::CertificateCheck check;
+        check.Trust = trust;
+        check.Changed = changed;
+        check.Certificate.Sha256 = sha256;
+        return check;
+    }
 
     json projectJson(const std::string &id, const std::string &name, const std::string &branchId) {
         return {{"@id", id}, {"@type", "Project"}, {"name", name}, {"description", ""}, {"defaultBranch", {{"@id", branchId}}}};
@@ -350,6 +388,191 @@ private slots:
     void commitGoesToTheBranchById() {
         const auto projectId = newId(), branchId = newId();
         QCOMPARE(commitEndpoint(projectId, branchId), "projects/" + projectId + "/commits?branchId=" + branchId);
+    }
+
+    // ---- certificates of the server
+
+    void describeBackendErrorExplainsACertificateThatIsNotAccepted() {
+        const SysMLv2::API::EXCEPTIONS::CertificateError certificate("The certificate is self-signed.", fingerprintOf("AB"));
+        const auto text = QString::fromStdString(CommunicationService::describeBackendError(certificate));
+        QVERIFY2(text.contains("certificate"), qPrintable(text));
+        QVERIFY2(text.contains("self-signed"), qPrintable(text));
+        QVERIFY2(text.contains("Connect again"), qPrintable(text));
+        // It is a ConnectionError, but not "not reachable".
+        QVERIFY2(!text.contains("not reachable"), qPrintable(text));
+        // Through the base class too: the type decides, not the static type of the reference.
+        const SysMLv2::API::EXCEPTIONS::ConnectionError &base = certificate;
+        QCOMPARE(QString::fromStdString(CommunicationService::describeBackendError(base)), text);
+
+        const SysMLv2::API::EXCEPTIONS::ConnectionError unreachable(SysMLv2::API::EXCEPTIONS::COULD_NOT_CONNECT);
+        QVERIFY(QString::fromStdString(CommunicationService::describeBackendError(unreachable)).startsWith("The server is not reachable"));
+    }
+
+    void transportsPassTheFingerprintAndTheCancellationOn() {
+        RecordingPerformer network;
+        const auto fingerprint = fingerprintOf("AB");
+        const auto get = curlTransport(fingerprint, network.performer());
+        const auto post = curlPostTransport(fingerprint, network.performer());
+        get("https://h/projects", "token");
+        post("https://h/query", "token", "{\"a\":1}");
+        QCOMPARE(int(network.Requests.size()), 2);
+        QCOMPARE(network.Requests[0].Method, std::string("GET"));
+        QCOMPARE(network.Requests[0].Url, std::string("https://h/projects"));
+        QCOMPARE(network.Requests[0].BearerToken, std::string("token"));
+        QCOMPARE(network.Requests[0].AcceptedCertificateSha256, fingerprint);
+        QCOMPARE(network.Requests[1].Method, std::string("POST"));
+        QCOMPARE(network.Requests[1].Body, std::string("{\"a\":1}"));
+        QCOMPARE(network.Requests[1].AcceptedCertificateSha256, fingerprint);
+        QVERIFY(!network.Cancelled[0] && !network.Cancelled[1]);
+
+        // The cancellation is the CancelScope of the thread that makes the request.
+        std::atomic<bool> cancel(false);
+        {
+            CancelScope scope(&cancel);
+            get("https://h/projects", "");
+            cancel = true;
+            get("https://h/projects", "");
+        }
+        QVERIFY(!network.Cancelled[2]);
+        QVERIFY(network.Cancelled[3]);
+
+        // Without a fingerprint the normal verification applies.
+        curlTransport({}, network.performer())("https://h/x", "");
+        QVERIFY(network.Requests.back().AcceptedCertificateSha256.empty());
+    }
+
+    void theServiceCarriesTheFingerprintToEveryConnection() {
+        RecordingPerformer network;
+        const auto fingerprint = fingerprintOf("CD");
+        CommunicationService service("https://server.test/", fingerprint, network.performer());
+        QCOMPARE(service.acceptedCertificate(), fingerprint);
+        // The login and the other requests of the API implementation have it too.
+        QCOMPARE(service.apiAcceptedCertificate(), fingerprint);
+        service.setBearerToken("token");
+        QVERIFY(service.getAllProjects().empty());
+
+        // The connection for the background work (downloads, history, twins) is made with the same certificate and the same login.
+        const auto independent = service.createIndependentConnection();
+        QCOMPARE(independent->acceptedCertificate(), fingerprint);
+        QCOMPARE(independent->apiAcceptedCertificate(), fingerprint);
+        QVERIFY(independent->getAllProjects().empty());
+        // The POST requests (the query of the project usages) use the same fingerprint.
+        const auto projectId = boost::uuids::random_generator()();
+        (void) independent->getCommitData(projectId, boost::uuids::random_generator()(), false);
+
+        QCOMPARE(int(network.Requests.size()), 3);
+        for (const auto &request : network.Requests) {
+            QCOMPARE(request.AcceptedCertificateSha256, fingerprint);
+            QCOMPARE(request.BearerToken, std::string("token"));
+        }
+        QCOMPARE(network.Requests[2].Method, std::string("POST"));
+
+        // Without an accepted certificate nothing is pinned, also not by the independent connection.
+        RecordingPerformer plainNetwork;
+        CommunicationService plain("https://server.test/", std::string(), plainNetwork.performer());
+        QVERIFY(plain.acceptedCertificate().empty());
+        QVERIFY(plain.apiAcceptedCertificate().empty());
+        QVERIFY(plain.createIndependentConnection()->apiAcceptedCertificate().empty());
+        plain.createIndependentConnection()->getAllProjects();
+        QCOMPARE(int(plainNetwork.Requests.size()), 1);
+        QVERIFY(plainNetwork.Requests[0].AcceptedCertificateSha256.empty());
+    }
+
+    void onlyHttpsAddressesGetAFingerprint() {
+        const auto fingerprint = fingerprintOf("AB");
+        QVERIFY(isHttpsAddress("https://h:8443/"));
+        QVERIFY(isHttpsAddress("  HTTPS://h"));
+        QVERIFY(!isHttpsAddress("http://h"));
+        QVERIFY(!isHttpsAddress("h:8443"));
+        // As libcurl reads the scheme: a slash after "https:" is enough.
+        QVERIFY(isHttpsAddress("https:/h"));
+        QVERIFY(isHttpsAddress("https:///h"));
+        QVERIFY(!isHttpsAddress("https:h"));
+        QVERIFY(!isHttpsAddress("httpx://h"));
+        QVERIFY(certificateFingerprintFor("https:/h", fingerprint) == fingerprint);
+        QVERIFY(!isHttpsAddress(""));
+        QCOMPARE(certificateFingerprintFor("https://h", fingerprint), fingerprint);
+        // Any notation of the stored value gives the canonical one.
+        std::string compact;
+        for (int i = 0; i < 32; ++i)
+            compact += "ab";
+        QCOMPARE(certificateFingerprintFor("https://h", compact), fingerprint);
+        // An http address or no scheme: a fingerprint would make every request fail, so none is passed.
+        QVERIFY(certificateFingerprintFor("http://h", fingerprint).empty());
+        QVERIFY(certificateFingerprintFor("h:8443", fingerprint).empty());
+        QVERIFY(certificateFingerprintFor("https://h", "").empty());
+        // A malformed value accepts nothing and is not passed on.
+        QVERIFY(certificateFingerprintFor("https://h", "not a fingerprint").empty());
+    }
+
+    void theResultOfTheCheckDecidesTheNextStepOfTheLogin() {
+        using SysMLv2::API::CertificateTrust;
+        const auto fingerprint = fingerprintOf("AB");
+        const std::string address = "https://h/";
+
+        // Valid by the normal verification: no fingerprint (also not a stored one), the stored one is forgotten.
+        auto decision = decideConnect(address, fingerprint, checkResult(CertificateTrust::Trusted));
+        QVERIFY(decision.Proceed);
+        QVERIFY(decision.Fingerprint.empty());
+        QVERIFY(decision.ForgetStored);
+        decision = decideConnect(address, "", checkResult(CertificateTrust::Trusted));
+        QVERIFY(decision.Proceed && decision.Fingerprint.empty() && !decision.ForgetStored);
+
+        // The stored certificate is the one of the server: exactly this fingerprint is used.
+        decision = decideConnect(address, fingerprint, checkResult(CertificateTrust::Accepted, false, fingerprint));
+        QVERIFY(decision.Proceed);
+        QCOMPARE(decision.Fingerprint, fingerprint);
+        QVERIFY(!decision.ForgetStored);
+
+        // Not valid and not accepted, or changed: the user decides, nothing is sent and nothing is forgotten.
+        decision = decideConnect(address, "", checkResult(CertificateTrust::Untrusted, false, fingerprintOf("CD")));
+        QVERIFY(!decision.Proceed && !decision.ForgetStored);
+        decision = decideConnect(address, fingerprint, checkResult(CertificateTrust::Untrusted, true, fingerprintOf("CD")));
+        QVERIFY(!decision.Proceed && !decision.ForgetStored);
+
+        // http:// is not checked: the login goes on as before, without a fingerprint.
+        decision = decideConnect("http://h/", fingerprint, checkResult(CertificateTrust::Trusted));
+        QVERIFY(decision.Proceed && decision.Fingerprint.empty());
+    }
+
+    void aPendingCertificateOnlyFitsTheRemoteAndServerItWasAskedFor() {
+        const PendingCertificate pending{"remote-1", "https://h/", "key-1", fingerprintOf("AB")};
+        QVERIFY(pending.matches("remote-1", "key-1"));
+        QVERIFY(!pending.matches("remote-2", "key-1"));
+        QVERIFY(!pending.matches("remote-1", "key-2"));
+        QVERIFY(!pending.matches("", ""));
+        QVERIFY(!PendingCertificate().matches("", ""));
+    }
+
+    void theCertificateDialogGetsTheDataOfTheCertificate() {
+        SysMLv2::API::CertificateCheck check = checkResult(SysMLv2::API::CertificateTrust::Untrusted, true, fingerprintOf("CD"));
+        check.Certificate.Subject = "CN=server.test";
+        check.Certificate.Issuer = "CN=server.test";
+        check.Certificate.ValidFrom = "2026-01-02T03:04:05Z";
+        check.Certificate.ValidTo = "not a date";
+        check.Certificate.AlternativeNames = {"DNS:server.test", "IP:127.0.0.1"};
+        check.Certificate.Problem = "self-signed certificate";
+
+        const auto details = certificateDetails("https://server.test/", check, "ab:cd");
+        QCOMPARE(details["server"].toString(), QStringLiteral("https://server.test/"));
+        QCOMPARE(details["reason"].toString(), QStringLiteral("self-signed certificate"));
+        QCOMPARE(details["subject"].toString(), QStringLiteral("CN=server.test"));
+        QVERIFY(details["changed"].toBool());
+        QCOMPARE(details["names"].toStringList(), (QStringList{"DNS:server.test", "IP:127.0.0.1"}));
+        QCOMPARE(details["fingerprint"].toString(), QString::fromStdString(fingerprintOf("CD")));
+        // A stored value that is no fingerprint is shown as it is.
+        QCOMPARE(details["previousFingerprint"].toString(), QStringLiteral("ab:cd"));
+        // The date is shown in the local time zone; text that is no date stays as it is.
+        QVERIFY(details["validFrom"].toString().contains("2026"));
+        QCOMPARE(details["validTo"].toString(), QStringLiteral("not a date"));
+
+        // Only a changed certificate has a previous one.
+        check.Changed = false;
+        QVERIFY(certificateDetails("https://server.test/", check, fingerprintOf("AB"))["previousFingerprint"].toString().isEmpty());
+        // A changed one shows the previous fingerprint in the canonical notation, whatever the notation of the stored value.
+        check.Changed = true;
+        QCOMPARE(certificateDetails("https://server.test/", check, std::string(64, 'a'))["previousFingerprint"].toString(),
+                 QString::fromStdString(fingerprintOf("AA")));
     }
 };
 

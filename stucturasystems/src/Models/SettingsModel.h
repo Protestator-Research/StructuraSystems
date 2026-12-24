@@ -60,10 +60,23 @@ namespace StructuraSystems::Client {
          * An empty name defaults to the host of the address.
          */
         RemoteResult addRemote(std::string name, std::string serverPath, std::string username, std::string password,
-                               bool rememberPassword);
-        /** Changes a remote and persists it. The password is only touched if passwordEdited is true. */
+                               bool rememberPassword, std::string certificateSha256 = std::string());
+        /**
+         * Changes a remote and persists it. The password is only touched if passwordEdited is true.
+         * The accepted certificate stays when only name, user or password change; it is discarded if the address becomes another
+         * server (serverKey()). A non-empty certificateSha256 replaces it (after that discarding).
+         */
         RemoteResult updateRemote(const std::string &id, std::string name, std::string serverPath, std::string username,
-                                  std::string password, bool passwordEdited, bool rememberPassword);
+                                  std::string password, bool passwordEdited, bool rememberPassword,
+                                  std::string certificateSha256 = std::string());
+        /**
+         * Stores (or, with an empty value, deletes) the certificate the user accepted for a remote and persists only that.
+         * No keychain access.
+         */
+        RemoteResult setAcceptedCertificate(const std::string &id, std::string sha256);
+        /** What adding or changing a remote with these values would be refused for (RemoteError::None if nothing); ignoreId is the remote that is changed. */
+        [[nodiscard]] RemoteError validateRemote(const std::string &serverPath, const std::string &username,
+                                                 const std::string &ignoreId = std::string()) const;
         /**
          * Removes the remote including its keychain entry. If it was the active one, the first remaining remote becomes
          * active (or none).

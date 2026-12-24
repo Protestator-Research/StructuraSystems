@@ -99,8 +99,8 @@ QtObject {
     readonly property int historyWidth: 340
     readonly property int cardMaxWidth: 960
 
-    readonly property string monoFamily: Qt.platform.os === "windows" ? "Consolas"
-                                         : Qt.platform.os === "osx" ? "Menlo" : "monospace"
+    // The code font is bundled (stucturasystems/fonts) and registered in main.cpp.
+    readonly property string monoFamily: "Roboto Mono"
 
     // ---------------------------------------------------------------- type scale (Material Design 3)
     // Whole font values without a family: Controls fill the family from the theme font, plain Text from the application font.

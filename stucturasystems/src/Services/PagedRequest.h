@@ -11,11 +11,13 @@
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
+#include <sysmlv2/service/online/HttpRequest.h>
 
 namespace StructuraSystems::Client {
     /**
      * Lets the requests that the current thread makes stop when a flag becomes true: a page of getAllPages is not requested any
-     * more, and the transfer of the libcurl transport in progress is aborted (it then throws a ConnectionError). Used for the
+     * more, and the transfer of the libcurl transport in progress is aborted (it then throws a ConnectionError). Also the
+     * check of a server certificate (checkServerCertificate) that polls cancelRequested(). Used for the
      * downloads in the background when the application quits.
      */
     class CancelScope {
@@ -117,10 +119,21 @@ namespace StructuraSystems::Client {
     nlohmann::json getJson(const std::string &url, const std::string &bearerToken, const HttpTransport &transport);
 
     /**
-     * The transport that uses libcurl, with the same settings as the SysMLAPIImplementation of the sysmllib.
+     * Performs one request. The default is performHttpRequest of the sysmllib; the tests replace it to see the parameters (the
+     * accepted fingerprint, the cancellation) without a server.
      */
-    HttpTransport curlTransport();
+    using HttpPerformer = std::function<SysMLv2::API::HttpResult(const SysMLv2::API::HttpRequestParameters &)>;
+
+    /**
+     * The transport that uses libcurl through performHttpRequest of the sysmllib, so it has the same settings as the
+     * SysMLAPIImplementation. It is cancelled by the CancelScope of the calling thread.
+     * @param acceptedCertificateSha256 The fingerprint of the certificate the user accepted for the server, empty for the normal
+     *        verification. Only for an https server (see certificateFingerprintFor()).
+     * @param performer Replaces performHttpRequest (tests).
+     * @throws SysMLv2::API::EXCEPTIONS::CertificateError (a ConnectionError) if the certificate of the server is not accepted.
+     */
+    HttpTransport curlTransport(std::string acceptedCertificateSha256 = {}, HttpPerformer performer = {});
 
     /** The POST transport that uses libcurl (JSON body, same settings and cancellation as curlTransport). */
-    HttpPostTransport curlPostTransport();
+    HttpPostTransport curlPostTransport(std::string acceptedCertificateSha256 = {}, HttpPerformer performer = {});
 }

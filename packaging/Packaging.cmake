@@ -172,6 +172,10 @@ endif()
 install(FILES "${CMAKE_SOURCE_DIR}/stucturasystems/fonts/OFL.txt"
         DESTINATION "${STRUCTURA_LICENSE_DIR}/third-party/roboto")
 
+# Roboto Mono (SIL Open Font License 1.1) is compiled into the executable.
+install(FILES "${CMAKE_SOURCE_DIR}/stucturasystems/fonts/RobotoMono-LICENSE.txt"
+        DESTINATION "${STRUCTURA_LICENSE_DIR}/third-party/roboto-mono")
+
 # The Material Symbols (Apache License 2.0) are compiled into the executable.
 install(FILES "${CMAKE_SOURCE_DIR}/stucturasystems/icons/symbols/LICENSE"
         DESTINATION "${STRUCTURA_LICENSE_DIR}/third-party/material-symbols")

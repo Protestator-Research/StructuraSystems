@@ -57,6 +57,7 @@ Press `F5` to parse the current project. The parser checks all SysML v2 and KerM
 ## Work online
 
 - Open the settings (`Ctrl+,`) and enter the server address, your user name and your password. Then open the Online panel and click Connect.
+- If the server uses a certificate that is not officially valid (for example a self-signed one), a dialog shows the certificate before anything is sent to the server, neither your user name nor your password. Check the fingerprint, then choose Trust certificate or Cancel. A trusted certificate is remembered for this server only; if the server later presents another one, there is no automatic login, and the dialog warns you when you click Connect. Adding a remote with an `https://` address checks the certificate the same way.
 - Double-click a project in the Online panel to open it. Online projects are not saved to a file. Use the commit button in the toolbar, give a message, and your changes are stored on the server.
 - The branch chip in the toolbar shows the current branch. Use it to switch branches or to create a new one. The history button opens a panel with the commits of the branch. There you can open an older commit (it is shown read-only until you return to the head of the branch) or create a branch from a commit.
 - To publish a local project, open it while connected and click the upload button in the toolbar. It is created as a new online project.

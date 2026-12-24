@@ -537,6 +537,16 @@ ApplicationWindow {
         function onAutoConnectRetryRequested() {
             root._autoConnect()
         }
+
+        // A connection that the user started found a certificate that is not valid: ask before anything is sent to the server.
+        function onCertificateRequested(details) {
+            certificateDialog.openFor(details)
+        }
+
+        // The remote changed while the certificate was shown: the dialog closes without an answer (there is nothing left to answer).
+        function onCertificateRequestWithdrawn() {
+            certificateDialog.withdraw()
+        }
     }
 
     // The document of the other side may disappear or become the current one.
@@ -1391,6 +1401,12 @@ ApplicationWindow {
     NewBranchDialog { id: newBranchDialog }
     CloseDocumentDialog { id: closeDialog }
     DiscardChangesDialog { id: discardDialog }
+    // The certificate of the server of a connection is not valid; the answer goes to the AppController, which holds what was asked.
+    CertificateDialog {
+        id: certificateDialog
+        onTrusted: fingerprint => AppController.acceptCertificate(fingerprint)
+        onDeclined: fingerprint => AppController.rejectCertificate(fingerprint)
+    }
     QuitDialog {
         id: quitDialog
         onQuitAccepted: {

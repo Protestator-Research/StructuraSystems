@@ -39,6 +39,7 @@
 #include <sysmlv2/rest/entities/Tag.h>
 #include <sysmlv2/rest/entities/ProjectUsage.h>
 #include <kerml/root/annotations/TextualRepresentation.h>
+#include <sysmlv2/service/online/ServerCertificate.h>
 
 #include "BranchListModel.h"
 #include "CommitHistoryModel.h"
@@ -58,6 +59,7 @@
 #include "../Models/Libraries/RemoteLibraries.h"
 #include "../Models/Parser/StructuraSystemsParser.h"
 #include "../Services/BECommunicationService.h"
+#include "../Services/CertificatePolicy.h"
 #include "../Services/CommitDelta.h"
 #include "../Services/entities/DigitalTwin.h"
 #include "../Services/entities/DigitalTwinRequest.h"
@@ -70,6 +72,17 @@ namespace StructuraSystems::Client {
         struct ConnectResult {
             std::shared_ptr<CommunicationService> Service;
             ProjectList Projects;
+            /** The certificate of the server is not valid and not accepted: nothing was sent, Service is empty. */
+            bool NeedsConsent = false;
+            SysMLv2::API::CertificateCheck Check;
+            /** The server is valid by the normal verification, so the stored fingerprint is obsolete. */
+            bool ForgetStored = false;
+        };
+
+        /** The result of the check of a certificate in the background (checkRemoteCertificate). */
+        struct RemoteCheckResult {
+            bool Checked = false;
+            SysMLv2::API::CertificateCheck Check;
         };
 
         struct OnlineProjectContent {
@@ -305,6 +318,11 @@ namespace StructuraSystems::Client {
     }
 
     AppController::~AppController() {
+        // A check of a certificate that is waiting for a server stops (the worker only holds copies and the flags).
+        ShutdownFlag->store(true);
+        if (RemoteCheckCancel)
+            RemoteCheckCancel->store(true);
+        CheckPool.waitForDone();
         // Downloads of project usages stop after the request in progress.
         RemoteCache->cancel();
         RemotePool.clear();
@@ -570,6 +588,10 @@ namespace StructuraSystems::Client {
     void AppController::onRemotesChanged() {
         // A remote was added, edited, removed or selected: an earlier failed attempt says nothing about the new situation.
         AutoConnectFailed = false;
+        // The certificate the user is asked about belongs to one remote and one server.
+        if (!PendingCert.empty() &&
+            !PendingCert.matches(Settings->activeRemoteId().toStdString(), serverKey(Settings->serverPath()).toStdString()))
+            clearPendingCertificate(true);
         // The cache belongs to the server of a live connection; otherwise it follows the active remote.
         // After a disconnect it stays with the server that was connected, so that the usages of its open documents remain.
         if (!Connected && CacheFollowsSettings)
@@ -1566,11 +1588,13 @@ namespace StructuraSystems::Client {
         const auto username = Settings->username().toStdString();
         // Captured now: the remote can be changed in the settings while the connection is being made.
         const auto remoteId = Settings->activeRemoteId();
-        const auto remoteName = Settings->activeRemoteName();
         const auto password = Settings->password().toStdString();
         // Reading the password can spin an event loop (keychain), Busy is not set yet: if another remote was selected
         // meanwhile, that selection has started its own connection and these values belong to the wrong remote.
-        if (Settings->activeRemoteId() != remoteId || Connected)
+        // The same for an edit of this remote: address and user name must still be the ones read above, or the password (and the
+        // accepted certificate read below) would not belong together with them. Nothing was started, so stopping quietly is safe.
+        if (Settings->activeRemoteId() != remoteId || Connected || Settings->serverPath().toStdString() != serverPath ||
+            Settings->username().toStdString() != username)
             return;
         if (Settings->passwordLoading()) {
             // Another call is still waiting for the keychain, the password read above is not the real one.
@@ -1578,17 +1602,46 @@ namespace StructuraSystems::Client {
             return;
         }
 
-        // A recent online project waits for this connection (openRecent()): it is opened after the connect, and forgotten if it fails.
+        // The certificate the user accepted for this remote (empty if none), read here: the worker must not touch the settings.
+        const auto storedCertificate = Settings->acceptedCertificate(remoteId).toStdString();
+        const auto remoteName = Settings->activeRemoteName();
+        const auto cancelled = ShutdownFlag;
+
+        // A recent online project waits for this connection (openRecent()): it is opened after the connect, and forgotten if it fails
+        // (or if the user does not trust the certificate; it survives accepting it).
         runAsync<ConnectResult>(tr("Connecting to backend"),
-            [serverPath, username, password]() {
+            [serverPath, username, password, storedCertificate, cancelled]() {
                 ConnectResult result;
-                result.Service = std::make_shared<CommunicationService>(serverPath);
+                CancelScope cancelScope(cancelled.get());
+                std::string fingerprint;
+                if (isHttpsAddress(serverPath)) {
+                    // First only a TLS handshake: no user name, no password and no token are sent before the user trusts the server.
+                    result.Check = SysMLv2::API::checkServerCertificate(serverPath, storedCertificate, "", []() { return cancelRequested(); });
+                    const auto decision = decideConnect(serverPath, storedCertificate, result.Check);
+                    if (!decision.Proceed) {
+                        result.NeedsConsent = true;
+                        return result;
+                    }
+                    fingerprint = decision.Fingerprint;
+                    result.ForgetStored = decision.ForgetStored;
+                }
+                // A server with a valid certificate gets no fingerprint: the normal verification decides, also if it renews it.
+                result.Service = std::make_shared<CommunicationService>(serverPath, fingerprint);
                 if (!result.Service->setUserForLoginInBackend(username, password))
                     throw std::runtime_error("The login was rejected by the server.");
                 result.Projects = result.Service->getAllProjects();
                 return result;
             },
-            [this, serverPath, remoteName, automatic](ConnectResult result) {
+            [this, serverPath, remoteId, remoteName, automatic, storedCertificate](ConnectResult result) {
+                if (result.NeedsConsent) {
+                    onCertificateUntrusted(automatic, remoteId.toStdString(), remoteName, serverPath, storedCertificate, result.Check);
+                    return;
+                }
+                // Only the fingerprint that was read at the start, and only while the remote still has this server: an edit or a new
+                // acceptance meanwhile is not undone.
+                if (result.ForgetStored && Settings->acceptedCertificate(remoteId).toStdString() == storedCertificate &&
+                    serverKey(Settings->remoteServerPath(remoteId)) == serverKey(QString::fromStdString(serverPath)))
+                    Settings->setAcceptedCertificate(remoteId, QString());
                 AutoConnectFailed = false;
                 BackendConnection = std::move(result.Service);
                 // The libraries of the project usages are cached per server: the one this connection goes to.
@@ -1612,10 +1665,126 @@ namespace StructuraSystems::Client {
             },
             [this]() {
                 // Also after a manual attempt: an automatic one that waited for it would fail the same way right afterwards.
+                // (A certificate that changed between the check and the login is such a failure: nothing was sent, the next click on
+                // Connect checks it again and shows the dialog.)
                 AutoConnectFailed = true;
                 PendingRecentProjectId.clear();
                 PendingRecentServer.clear();
             });
+    }
+
+    void AppController::onCertificateUntrusted(bool automatic, const std::string &remoteId, const QString &remoteName, const std::string &serverAddress,
+                                               const std::string &storedCertificate, const SysMLv2::API::CertificateCheck &check) {
+        // The remote may have been edited while the server was checked; whoever did that decides about the new situation.
+        const auto currentKey = serverKey(Settings->serverPath());
+        if (Settings->activeRemoteId().toStdString() != remoteId || currentKey != serverKey(QString::fromStdString(serverAddress))) {
+            PendingRecentProjectId.clear();
+            PendingRecentServer.clear();
+            return;
+        }
+        // No automatic attempt (the next one would ask the same again) until something changes; the stored certificate stays as it is.
+        AutoConnectFailed = true;
+        const auto name = remoteName.isEmpty() ? QString::fromStdString(serverAddress) : remoteName;
+        if (automatic) {
+            emitNotify(2, check.Changed
+                              ? tr("The certificate of %1 has changed since you accepted it. Click Connect to review it.").arg(name)
+                              : tr("The certificate of %1 is not trusted yet. Click Connect to review it.").arg(name));
+            return;
+        }
+        if (check.Certificate.Sha256.empty()) {
+            // Nothing the user could compare: not an offer to trust "something".
+            PendingRecentProjectId.clear();
+            PendingRecentServer.clear();
+            emitNotify(3, tr("The certificate of %1 could not be read.").arg(name));
+            return;
+        }
+        PendingCert = {remoteId, serverAddress, currentKey.toStdString(), check.Certificate.Sha256};
+        emit certificateRequested(certificateDetails(serverAddress, check, storedCertificate));
+    }
+
+    void AppController::clearPendingCertificate(bool notifyUi) {
+        const bool had = !PendingCert.empty();
+        PendingCert = PendingCertificate();
+        PendingRecentProjectId.clear();
+        PendingRecentServer.clear();
+        if (had && notifyUi)
+            emit certificateRequestWithdrawn();
+    }
+
+    void AppController::acceptCertificate(const QString &fingerprint) {
+        // What was shown must be what is accepted: an answer of an old dialog changes nothing (and does not touch a newer request).
+        if (PendingCert.empty() || fingerprint.toStdString() != PendingCert.Fingerprint)
+            return;
+        const auto pending = std::exchange(PendingCert, PendingCertificate());
+        const auto activeKey = serverKey(Settings->serverPath()).toStdString();
+        if (Busy || Connected || !pending.matches(Settings->activeRemoteId().toStdString(), activeKey) ||
+            !Settings->setAcceptedCertificate(QString::fromStdString(pending.RemoteId), QString::fromStdString(pending.Fingerprint))) {
+            PendingRecentProjectId.clear();
+            PendingRecentServer.clear();
+            emitNotify(2, tr("The connection changed while the certificate was shown. The certificate was not accepted. Please connect again."));
+            return;
+        }
+        // The connection checks the stored certificate again: if the server has another one by now, the dialog comes back.
+        startConnect(false);
+        if (!Busy) {
+            // startConnect() did not start: nothing is left that could clear the recent project later.
+            PendingRecentProjectId.clear();
+            PendingRecentServer.clear();
+        }
+    }
+
+    void AppController::rejectCertificate(const QString &fingerprint) {
+        if (PendingCert.empty() || fingerprint.toStdString() != PendingCert.Fingerprint)
+            return;
+        clearPendingCertificate(false);
+    }
+
+    int AppController::checkRemoteCertificate(const QString &serverAddress) {
+        cancelRemoteCertificateCheck();
+        const auto address = serverAddress.trimmed().toStdString();
+        if (!isHttpsAddress(address))
+            return 0;
+
+        const int requestId = ++RemoteCheckCounter;
+        RemoteCheckId = requestId;
+        const auto cancel = std::make_shared<std::atomic<bool>>(false);
+        RemoteCheckCancel = cancel;
+        // The worker only holds copies (address, flag) and never touches a QObject; the continuation is dropped with this object.
+        QtConcurrent::run(&CheckPool, [address, cancel]() {
+            RemoteCheckResult result;
+            try {
+                CancelScope cancelScope(cancel.get());
+                result.Check = SysMLv2::API::checkServerCertificate(address, "", "", []() { return cancelRequested(); });
+                result.Checked = true;
+            } catch (const std::exception &) {
+                // Not reachable, no TLS, a proxy, cancelled, ...: that is no decision about a certificate.
+            } catch (...) {
+            }
+            return result;
+        }).then(this, [this, requestId, address](RemoteCheckResult result) {
+            if (requestId != RemoteCheckId)
+                return; // cancelled, superseded or the dialog was closed meanwhile
+            RemoteCheckId = 0;
+            RemoteCheckCancel.reset();
+            if (!result.Checked) {
+                emit remoteCertificateChecked(requestId, 2, QVariantMap());
+            } else if (result.Check.Trust == SysMLv2::API::CertificateTrust::Untrusted && !result.Check.Certificate.Sha256.empty()) {
+                emit remoteCertificateChecked(requestId, 1, certificateDetails(address, result.Check, std::string()));
+            } else if (result.Check.Trust == SysMLv2::API::CertificateTrust::Untrusted) {
+                emit remoteCertificateChecked(requestId, 2, QVariantMap());
+            } else {
+                emit remoteCertificateChecked(requestId, 0, QVariantMap());
+            }
+        });
+        return requestId;
+    }
+
+    void AppController::cancelRemoteCertificateCheck() {
+        RemoteCheckId = 0;
+        if (RemoteCheckCancel) {
+            RemoteCheckCancel->store(true);
+            RemoteCheckCancel.reset();
+        }
     }
 
     void AppController::disconnectFromBackend() {

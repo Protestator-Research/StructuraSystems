@@ -798,6 +798,8 @@ namespace StructuraSystems::Client {
 
         // Only plain names make sense inside of quotes.
         const bool namesOnly = context.InQuotedName;
+        // The view is kept in a variable because GCC 13 reports -Wdangling-reference for references obtained through the temporary view.
+        const auto entries = index.entries();
 
         switch (context.Kind) {
             case ContextKind::Keyword:
@@ -807,19 +809,19 @@ namespace StructuraSystems::Client {
                 }
                 addLocals(false, false, false);
                 for (qsizetype i = 0; i < index.count(); ++i)
-                    collector.add(index.entries().at(i), index.lowerName(i), true);
+                    collector.add(entries.at(i), index.lowerName(i), true);
                 break;
             case ContextKind::Anything:
                 if (!namesOnly)
                     addKeywords();
                 addLocals(false, false, false);
                 for (qsizetype i = 0; i < index.count(); ++i)
-                    collector.add(index.entries().at(i), index.lowerName(i), true);
+                    collector.add(entries.at(i), index.lowerName(i), true);
                 break;
             case ContextKind::Type:
                 addLocals(true, context.AllowFeatures, true);
                 for (qsizetype i = 0; i < index.count(); ++i) {
-                    const auto &entry = index.entries().at(i);
+                    const auto &entry = entries.at(i);
                     if (entry.IsType || (context.AllowFeatures && entry.IsFeature)) {
                         collector.add(entry, index.lowerName(i), true);
                     } else if (entry.IsNamespace && !entry.IsFeature && entry.Owner.isEmpty()) {
@@ -830,8 +832,8 @@ namespace StructuraSystems::Client {
                 break;
             case ContextKind::Member: {
                 for (const int owner : index.findNamespaces(context.Qualifier)) {
-                    for (const int member : index.visibleMembers(index.entries().at(owner).QualifiedName)) {
-                        const auto &entry = index.entries().at(member);
+                    for (const int member : index.visibleMembers(entries.at(owner).QualifiedName)) {
+                        const auto &entry = entries.at(member);
                         if (context.ExpectsType &&
                             !(entry.IsType || (entry.IsNamespace && !entry.IsFeature) || (context.AllowFeatures && entry.IsFeature)))
                             continue;
@@ -843,8 +845,8 @@ namespace StructuraSystems::Client {
             case ContextKind::Import:
                 if (context.Qualifier.isEmpty()) {
                     for (const int top : index.topLevel()) {
-                        if (index.entries().at(top).IsNamespace)
-                            collector.add(index.entries().at(top), index.lowerName(top), false);
+                        if (entries.at(top).IsNamespace)
+                            collector.add(entries.at(top), index.lowerName(top), false);
                     }
                     for (const auto &local : localNames) {
                         if (local.Kind == CompletionKind::Package)
@@ -866,8 +868,8 @@ namespace StructuraSystems::Client {
                         collector.add(recursive, QStringLiteral("*"), SnippetTier);
                     }
                     for (const int owner : index.findNamespaces(context.Qualifier)) {
-                        for (const int member : index.visibleMembers(index.entries().at(owner).QualifiedName)) {
-                            const auto &entry = index.entries().at(member);
+                        for (const int member : index.visibleMembers(entries.at(owner).QualifiedName)) {
+                            const auto &entry = entries.at(member);
                             collector.add(entry, index.lowerName(member), false);
                         }
                     }

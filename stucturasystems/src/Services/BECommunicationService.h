@@ -90,6 +90,16 @@ namespace StructuraSystems::Client {
         CommunicationService(std::string serverAddress);
 
         /**
+         * Like the constructor above, for a server whose certificate the user accepted: every request (the transports, the
+         * requests of the API implementation and of createIndependentConnection()) then accepts only the server whose
+         * certificate has this SHA-256 fingerprint. Only for an https:// address (see certificateFingerprintFor()).
+         * @param serverAddress Address of the Server including the port and folder.
+         * @param acceptedCertificateSha256 The accepted fingerprint, empty for the normal verification.
+         * @param performer Replaces performHttpRequest for the transports (tests).
+         */
+        CommunicationService(std::string serverAddress, std::string acceptedCertificateSha256, HttpPerformer performer = {});
+
+        /**
          * Like the constructor above, but the GET requests of the list routes, commits and elements are sent by the given
          * transport instead of libcurl. This allows to test the handling of the answers without a server.
          * @param serverAddress Address of the Server including the port and folder.
@@ -113,6 +123,11 @@ namespace StructuraSystems::Client {
          * @return A new, already authenticated connection.
          */
         [[nodiscard]] std::shared_ptr<CommunicationService> createIndependentConnection() const;
+
+        /** @return The fingerprint of the accepted certificate this connection was made with, empty if there is none. */
+        [[nodiscard]] const std::string &acceptedCertificate() const noexcept;
+        /** @return The fingerprint the API implementation (login, commits, projects, twins) was given; the same as acceptedCertificate(). */
+        [[nodiscard]] const std::string &apiAcceptedCertificate() const noexcept;
 
         /**
          * Sets the token that is sent with every request. It is normally set by setUserForLoginInBackend.
@@ -346,8 +361,8 @@ namespace StructuraSystems::Client {
 
         /**
          * Creates a short, user facing text for an exception that was thrown by a backend call.
-         * HTTPException and ConnectionError of the sysmllib are translated, for all other exceptions the text of
-         * exception.what() is returned.
+         * HTTPException, CertificateError (a certificate that is not accepted, also one that changed during the session)
+         * and ConnectionError of the sysmllib are translated, for all other exceptions the text of exception.what() is returned.
          * @param exception The exception to describe.
          * @return The text for the user.
          */
@@ -390,6 +405,7 @@ namespace StructuraSystems::Client {
         [[nodiscard]] std::vector<std::shared_ptr<KerML::Entities::Element>> elementsOfCommit(boost::uuids::uuid projectId, boost::uuids::uuid commitId) const;
 
         std::string ServerAddress;
+        std::string AcceptedCertificate;
 
         HttpTransport Transport;
         HttpPostTransport PostTransport;
