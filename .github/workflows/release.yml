@@ -62,16 +62,23 @@ jobs:
     needs: version
     runs-on: WinLargerRunner
     timeout-minutes: 360
+    env:
+      # Short Conan home: the Qt build from source exceeds the Windows path limit below the default "C:\Users\<user>\.conan2".
+      # It is set for the whole job, because the profile, the remotes and the restored package cache live in the Conan home;
+      # setting it for the build step only lets Conan start with an empty home (no default profile, no remote, no packages).
+      CONAN_HOME: C:\c2
     steps:
       - uses: actions/checkout@v4
       - name: prepare runner
         shell: bash
         run: |
           python -m pip install --upgrade conan pillow
-          conan profile detect
-          conan remote add protestator-conan "$ARTIFACTORY_URL"
+          git config --global core.longpaths true
+          conan profile detect --force
+          conan remote add --force protestator-conan "$ARTIFACTORY_URL"
           conan remote login -p "$ARTIFACTORY_TOKEN" protestator-conan "$ARTIFACTORY_USER"
-          conan remote remove conancenter
+          conan remote remove conancenter || true
+          echo "Conan home: $(conan config home)"
           if ! command -v makensis >/dev/null 2>&1 && [ ! -f "/c/Program Files (x86)/NSIS/makensis.exe" ]; then
             choco install nsis -y --no-progress
           fi
@@ -80,7 +87,8 @@ jobs:
         id: conan-cache
         uses: actions/cache/restore@v4
         with:
-          path: ~/.conan2/p
+          # Has to be the package folder of CONAN_HOME, in the restore and in the save step.
+          path: C:\c2\p
           key: conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-${{ github.run_id }}
           restore-keys: |
             conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-
@@ -89,7 +97,6 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.version.outputs.version }}
-          # CONAN_HOME: C:\c2
         run: |
           version_arg=()
           if [ -n "$VERSION" ]; then version_arg=(--version="$VERSION"); fi
@@ -104,7 +111,7 @@ jobs:
         if: ${{ !cancelled() && steps.conan-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
-          path: ~/.conan2/p
+          path: C:\c2\p
           key: conan-${{ runner.os }}-${{ hashFiles('conanfile.py') }}-${{ github.run_id }}
       - name: package
         # The Conan build environment provides the CMake of the recipe (tool_requires), which configured the build.
