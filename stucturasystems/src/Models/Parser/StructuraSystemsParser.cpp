@@ -8,8 +8,10 @@
 #ifndef WIN32
 #include <md4c.h>
 #endif
+#include <algorithm>
 #include <stdexcept>
 #include <QFile>
+#include <QRegularExpression>
 #include <QTextStream>
 #include <kerml/root/annotations/TextualRepresentation.h>
 
@@ -161,7 +163,20 @@ namespace StructuraSystems::Client {
                     {
                         QString value = QString::fromStdString(std::dynamic_pointer_cast<KerML::Entities::TextualRepresentation>(elem)->body());
                         QString language = QString::fromStdString(std::dynamic_pointer_cast<KerML::Entities::TextualRepresentation>(elem)->language());
-                        stream << "``` "<< language << "\r\n" << value << "\r\n" << "``` \r\n";
+                        if (language.startsWith("mermaid", Qt::CaseInsensitive)) {
+                            // Loading and saving must not change the diagram: the text read from a fence ends with a line
+                            // break, which is not written twice, and the fence is longer than any fence inside the text.
+                            static const QRegularExpression fences(QStringLiteral("^ {0,3}(`{3,})"),
+                                                                   QRegularExpression::MultilineOption);
+                            qsizetype length = 3;
+                            for (auto match = fences.globalMatch(value); match.hasNext();)
+                                length = std::max(length, match.next().capturedLength(1) + 1);
+                            const QString fence(length, QLatin1Char('`'));
+                            stream << fence << " " << language << "\r\n" << value
+                                   << (value.isEmpty() || value.endsWith(QLatin1Char('\n')) ? "" : "\r\n") << fence << " \r\n";
+                        } else {
+                            stream << "``` "<< language << "\r\n" << value << "\r\n" << "``` \r\n";
+                        }
                     }
                 }
             }

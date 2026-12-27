@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Alice
+    participant Bob
+    actor E@{ "type": "entity" } as Entity
+    participant L@{ "type": "collections" } as A list
+    Alice->>+Bob: outer
+    Alice->>+Bob: nested
+    Bob->>+Bob: nested deeper
+    Bob-->>-Bob: done
+    Bob-->>-Alice: nested reply
+    Bob-->>-Alice: outer reply
+    activate E
+    E->>L: collect
+    note over Alice,L: A note over all of them, with a rather long text so that the distance grows
+    deactivate E
+    loop
+    end
+    Alice->>L: This message text is very long, so the columns in between have to move further apart

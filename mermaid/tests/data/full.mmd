@@ -1,0 +1,73 @@
+---
+title: Order processing
+---
+%%{init: { "sequence": { "mirrorActors": true } } }%%
+sequenceDiagram
+    accTitle: Order processing
+    accDescr: A customer orders, the shop checks and ships.
+    autonumber
+    box rgb(225,235,250) Front end
+        actor C as Customer
+        participant W@{ "type": "boundary" } as Web shop
+    end
+    box lightyellow Back end
+        participant O@{ "type": "control" } as Order service
+        participant D@{ "type": "database" } as Orders
+        participant Q@{ "type": "queue" } as Shipping queue
+    end
+
+    C->>+W: Place order
+    W->>+O: createOrder(cart)
+    Note right of O: validates<br/>the cart
+    O->>O: compute total
+    O-)Q: announce (async)
+    O->>+D: INSERT order
+    D-->>-O: id #35;42
+
+    alt stock available
+        O-->>W: accepted
+    else out of stock
+        O-xW: rejected
+    else
+        O--xW: unknown
+    end
+
+    opt newsletter
+        W--)C: Sign up#quest;
+    end
+
+    par notify customer
+        W->>C: e-mail
+    and notify warehouse
+        O->>Q: pick list
+    end
+
+    critical reserve the goods
+        O->>D: lock rows
+    option timeout
+        O->>O: retry
+    option error
+        break give up
+            O-->>-W: failed
+        end
+    end
+
+    loop every minute until shipped
+        rect rgba(120, 200, 140, 0.25)
+            W->>+O: status?
+            O-->>-W: in progress
+        end
+    end
+
+    create participant S as Shipper
+    Q->>S: assign parcel
+    S<<->>D: sync tracking
+    destroy S
+    S->>Q: done
+
+    Note over C,W: The customer sees the result
+    Note left of C: waits
+    Note over D: wrap: this long note is wrapped to several lines because of its prefix
+    W-->>-C: Order confirmation
+    autonumber off
+    C->>W: Thanks

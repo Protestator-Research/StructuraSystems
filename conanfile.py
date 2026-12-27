@@ -26,7 +26,7 @@ class CppStructuraSystemsRecipe(ConanFile):
     default_options = {"shared": True, "fPIC": False}
 
     # Sources are located in the same place as this recipe, copy them to the recipe
-    exports_sources = "CMakeLists.txt", "stucturasystems/*", "packaging/*", "LICENSE"
+    exports_sources = "CMakeLists.txt", "stucturasystems/*", "mermaid/*", "packaging/*", "LICENSE"
 
     def requirements(self):
         self.requires("glib/2.86.5", override=True)

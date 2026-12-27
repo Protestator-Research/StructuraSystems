@@ -97,6 +97,12 @@ QtObject {
     readonly property color purpleContainer: dark ? "#4d1dbf" : "#e7deff"
     readonly property color textOnPurpleContainer: dark ? "#e7deff" : "#1f0060"
 
+    // Custom: rose (Mermaid)
+    readonly property color rose: dark ? "#ffb1c8" : "#984061"
+    readonly property color textOnRose: dark ? "#5e1133" : "#ffffff"
+    readonly property color roseContainer: dark ? "#7b2949" : "#ffd9e2"
+    readonly property color textOnRoseContainer: dark ? "#ffd9e2" : "#3e001d"
+
     // ---------------------------------------------------------------- layout metrics
     readonly property int railWidth: 80
     readonly property int panelWidth: 280
@@ -247,7 +253,7 @@ QtObject {
     }
 
     // ---------------------------------------------------------------- helpers
-    readonly property var languages: ["Markdown", "YAML", "SysMLv2", "KerML"]
+    readonly property var languages: ["Markdown", "YAML", "SysMLv2", "KerML", "Mermaid"]
 
     function languageContainer(language) {
         switch (language) {
@@ -255,6 +261,7 @@ QtObject {
         case "YAML": return warningContainer
         case "SysMLv2": return infoContainer
         case "KerML": return purpleContainer
+        case "Mermaid": return roseContainer
         default: return surfaceContainerHighest
         }
     }
@@ -265,6 +272,7 @@ QtObject {
         case "YAML": return textOnWarningContainer
         case "SysMLv2": return textOnInfoContainer
         case "KerML": return textOnPurpleContainer
+        case "Mermaid": return textOnRoseContainer
         default: return textOnSurface
         }
     }

@@ -216,6 +216,7 @@ Item {
             required property int elementCount
             required property var continuedPackages
             required property var problemMarks
+            required property var mermaidInfo
 
             width: list.width
             height: card.implicitHeight + divider.implicitHeight
@@ -235,6 +236,7 @@ Item {
                 elementCount: delegate.elementCount
                 continuedPackages: delegate.continuedPackages
                 problemMarks: delegate.problemMarks
+                mermaidInfo: delegate.mermaidInfo
                 document: view.document
                 search: view.search
                 tableOfContents: view.document ? view.document.tableOfContents : []

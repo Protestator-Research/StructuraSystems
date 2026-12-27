@@ -1,0 +1,32 @@
+sequenceDiagram
+    title Arrow types
+    participant A
+    participant B as Bob the receiver
+    A->B: solid open
+    A-->B: dotted open
+    A->>B: solid arrow
+    A-->>B: dotted arrow
+    A<<->>B: both ends
+    A<<-->>B: both ends, dotted
+    A-xB: cross
+    A--xB: dotted cross
+    A-)B: async
+    A--)B: dotted async
+    A-|\B: half top
+    A-|/B: half bottom
+    A-\\B: stick top
+    A-//B: stick bottom
+    A/|-B: reverse half top
+    A\|-B: reverse half bottom
+    A//-B: reverse stick top
+    A\\-B: reverse stick bottom
+    A--|\B: dotted half top
+    A--//B: dotted stick bottom
+    A/|--B: dotted reverse half top
+    A\\--B: dotted reverse stick bottom
+    A()->>B: central at the source
+    A->>()B: central at the target
+    A()->>()B: central on both ends
+    B->>A: to the left
+    B->>B: to itself
+    B--)B: to itself, async

@@ -168,6 +168,9 @@ if(qtkeychain_SOURCE_DIR AND EXISTS "${qtkeychain_SOURCE_DIR}/COPYING")
     install(FILES "${qtkeychain_SOURCE_DIR}/COPYING" DESTINATION "${STRUCTURA_LICENSE_DIR}/third-party/qtkeychain")
 endif()
 
+# The Mermaid library follows Mermaid (MIT), its notice; it is linked statically.
+install(FILES "${CMAKE_SOURCE_DIR}/mermaid/THIRD_PARTY.md" DESTINATION "${STRUCTURA_LICENSE_DIR}/third-party/mermaid")
+
 # Roboto (SIL Open Font License 1.1) is compiled into the executable.
 install(FILES "${CMAKE_SOURCE_DIR}/stucturasystems/fonts/OFL.txt"
         DESTINATION "${STRUCTURA_LICENSE_DIR}/third-party/roboto")

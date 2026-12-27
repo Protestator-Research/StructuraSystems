@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import StructuraSystems
 
-// Menu that offers the four element languages.
+// Menu that offers the element languages.
 AppMenu {
     id: control
 

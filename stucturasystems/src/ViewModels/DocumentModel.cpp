@@ -50,6 +50,8 @@ namespace StructuraSystems::Client {
         QString storedLanguage(const QString &normalized) {
             if (normalized == "YAML")
                 return QStringLiteral("YaML");
+            if (normalized == "Mermaid")
+                return QStringLiteral("mermaid");   // the spelling GitHub and others know
             return normalized;
         }
 
@@ -180,6 +182,7 @@ namespace StructuraSystems::Client {
                 row.ElementTree->setNodes(nodes);
             }
             updateHeader(row);
+            updateMermaid(row);
             Rows.push_back(std::move(row));
         }
         rebuildTableOfContents();
@@ -257,8 +260,17 @@ namespace StructuraSystems::Client {
         }
     }
 
+    void DocumentModel::updateMermaid(Row &row) {
+        row.Mermaid = normalizeLanguage(QString::fromStdString(row.Element->language())) == "Mermaid"
+                              ? checkMermaid(row.Element->body())
+                              : MermaidInfo{};
+    }
+
     QString DocumentModel::normalizeLanguage(const QString &language) {
         const auto lower = language.trimmed().toLower();
+        static const QRegularExpression mermaid(QStringLiteral("^mermaid(\\s|$)"));
+        if (mermaid.match(lower).hasMatch())
+            return QStringLiteral("Mermaid");
         if (lower == "yaml")
             return QStringLiteral("YAML");
         if (lower == "sysml" || lower == "sysmlv2" || lower == "sysml v2" || lower == "sysmd")
@@ -307,6 +319,9 @@ namespace StructuraSystems::Client {
                 return row.ContinuedPackages;
             case ProblemMarksRole:
                 return row.ProblemMarks;
+            case MermaidRole:
+                return normalizeLanguage(QString::fromStdString(row.Element->language())) == "Mermaid" ? row.Mermaid.toMap()
+                                                                                                      : QVariantMap();
             default:
                 return {};
         }
@@ -349,7 +364,8 @@ namespace StructuraSystems::Client {
             {ElementTreeRole, "elementTree"},
             {ElementCountRole, "elementCount"},
             {ContinuedPackagesRole, "continuedPackages"},
-            {ProblemMarksRole, "problemMarks"}
+            {ProblemMarksRole, "problemMarks"},
+            {MermaidRole, "mermaidInfo"}
         };
     }
 
@@ -457,6 +473,7 @@ namespace StructuraSystems::Client {
         Elements = std::move(elements);
         DocumentRoot = std::move(root);
         ParserProblems.clear();
+        MermaidProblems.clear();
         MergeProblems.clear();
         Outline->clear();
         loadRows();
@@ -496,9 +513,12 @@ namespace StructuraSystems::Client {
             return;
         entry.Element->setBody(newBody);
         updateHeader(entry);
+        updateMermaid(entry);
         invalidateProblemMarks(entry);
-        markEdited(row, {BodyRole, HeaderTitleRole, HeaderAuthorRole, ProblemMarksRole});
+        markEdited(row, {BodyRole, HeaderTitleRole, HeaderAuthorRole, ProblemMarksRole, MermaidRole});
         rebuildTableOfContents();
+        if (remapProblems())   // the problems of a Mermaid card
+            emit problemRowsChanged();
     }
 
     void DocumentModel::setLanguage(int row, const QString &language) {
@@ -521,13 +541,16 @@ namespace StructuraSystems::Client {
         }
         entry.Element->setLanguage(storedLanguage(normalized).toStdString());
         updateHeader(entry);
+        updateMermaid(entry);
         invalidateProblemMarks(entry);
-        markEdited(row, {LanguageRole, HeaderTitleRole, HeaderAuthorRole, ProblemMarksRole});
+        markEdited(row, {LanguageRole, HeaderTitleRole, HeaderAuthorRole, ProblemMarksRole, MermaidRole});
         rebuildTableOfContents();
 
         // A card that is no code any more has no problems and no element tree: keep nothing of the last parse.
         if (losesCode)
             dropResultsOf(row);
+        if (remapProblems())   // the problems of a Mermaid card
+            emit problemRowsChanged();
         traceInstanceElements("setLanguage");
     }
 
@@ -648,6 +671,7 @@ namespace StructuraSystems::Client {
         Row entry;
         entry.Element = element;
         entry.ElementTree = new ElementTreeModel(this);
+        updateMermaid(entry);
         Rows.insert(Rows.begin() + row, std::move(entry));
         endInsertRows();
 
@@ -1073,6 +1097,24 @@ namespace StructuraSystems::Client {
 
         QList<int> counts(int(Rows.size()), 0);
         QList<QList<Problem>> perRow(int(Rows.size()));
+        QList<Problem> mermaid;
+        QList<QList<Problem>> mermaidPerRow(int(Rows.size()));
+        for (size_t i = 0; i < Rows.size(); i++) {
+            for (auto problem : std::as_const(Rows[i].Mermaid.Problems)) {
+                problem.Row = int(i);
+                problem.ElementId = elementIdString(Rows[i].Element);
+                problem.DocumentTitle = title();
+                counts[int(i)]++;
+                mermaidPerRow[int(i)].append(problem);
+                mermaid.append(std::move(problem));
+            }
+        }
+        const auto same = [](const Problem &a, const Problem &b) {
+            return a.Message == b.Message && a.Line == b.Line && a.Column == b.Column && a.Row == b.Row &&
+                   a.Severity == b.Severity && a.ElementId == b.ElementId;
+        };
+        changed = changed || !std::equal(mermaid.begin(), mermaid.end(), MermaidProblems.begin(), MermaidProblems.end(), same);
+        MermaidProblems = std::move(mermaid);
         for (const auto &problem : std::as_const(ParserProblems)) {
             if (problem.Row >= 0) {
                 counts[problem.Row]++;
@@ -1089,9 +1131,12 @@ namespace StructuraSystems::Client {
                 const auto changedIndex = index(int(i));
                 emit dataChanged(changedIndex, changedIndex, {ProblemCountRole});
             }
-            const auto &rowProblems = perRow.at(qsizetype(i));
+            // The positions of the parser may belong to an older text, those of Mermaid never do.
+            auto rowProblems = mermaidPerRow.at(qsizetype(i));
+            if (!Rows[i].MarksStale)
+                rowProblems += perRow.at(qsizetype(i));
             QVariantList marks;
-            if (!Rows[i].MarksStale && !rowProblems.isEmpty())
+            if (!rowProblems.isEmpty())
                 marks = computeProblemMarks(QString::fromStdString(Rows[i].Element->body()), rowProblems);
             if (Rows[i].ProblemMarks != marks) {
                 Rows[i].ProblemMarks = std::move(marks);
@@ -1172,7 +1217,7 @@ namespace StructuraSystems::Client {
     }
 
     QList<Problem> DocumentModel::problems() const {
-        return ParserProblems + MergeProblems;
+        return ParserProblems + MermaidProblems + MergeProblems;
     }
 
     std::shared_ptr<const NameIndex> DocumentModel::nameIndex() const {

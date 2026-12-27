@@ -144,6 +144,7 @@ find_package(yaml-cpp REQUIRED)
 qt_add_executable(OnlineDocumentTests
         tst_OnlineDocument.cpp
         ${SRC}/ViewModels/DocumentModel.cpp
+        ${SRC}/ViewModels/MermaidCheck.cpp
         ${SRC}/ViewModels/ProblemMarks.cpp
         ${SRC}/ViewModels/DocumentSearch.cpp
         ${SRC}/ViewModels/ElementTreeModel.cpp
@@ -173,10 +174,20 @@ target_link_libraries(OnlineDocumentTests PRIVATE
         Qt6::Test
         yaml-cpp::yaml-cpp
         sysmllib::sysmllib
-        md4c::md4c)
+        md4c::md4c
+        StructuraMermaid::Core)
 
 add_test(NAME OnlineDocumentTests COMMAND OnlineDocumentTests)
 set_tests_properties(OnlineDocumentTests PROPERTIES TIMEOUT 120)
+
+# The Mermaid cards of the DocumentModel; the same sources as OnlineDocumentTests.
+get_target_property(MERMAID_TEST_SOURCES OnlineDocumentTests SOURCES)
+list(FILTER MERMAID_TEST_SOURCES EXCLUDE REGEX "tst_OnlineDocument\\.cpp$")
+qt_add_executable(MermaidTests tst_Mermaid.cpp ${MERMAID_TEST_SOURCES})
+target_include_directories(MermaidTests PRIVATE $<TARGET_PROPERTY:Qt6::Qml,INTERFACE_INCLUDE_DIRECTORIES>)
+target_link_libraries(MermaidTests PRIVATE $<TARGET_PROPERTY:OnlineDocumentTests,LINK_LIBRARIES>)
+add_test(NAME MermaidTests COMMAND MermaidTests)
+set_tests_properties(MermaidTests PROPERTIES TIMEOUT 120)
 
 # The list of the open documents: the order of the entries and their last-used counter (tabs that overflow the tab bar).
 qt_add_executable(OpenDocumentsModelTests
@@ -184,6 +195,7 @@ qt_add_executable(OpenDocumentsModelTests
         ${SRC}/ViewModels/OpenDocumentsModel.cpp
         ${SRC}/ViewModels/OpenDocumentsModel.h
         ${SRC}/ViewModels/DocumentModel.cpp
+        ${SRC}/ViewModels/MermaidCheck.cpp
         ${SRC}/ViewModels/ProblemMarks.cpp
         ${SRC}/ViewModels/DocumentSearch.cpp
         ${SRC}/ViewModels/ElementTreeModel.cpp
@@ -210,7 +222,8 @@ target_link_libraries(OpenDocumentsModelTests PRIVATE
         Qt6::Test
         yaml-cpp::yaml-cpp
         sysmllib::sysmllib
-        md4c::md4c)
+        md4c::md4c
+        StructuraMermaid::Core)
 
 add_test(NAME OpenDocumentsModelTests COMMAND OpenDocumentsModelTests)
 set_tests_properties(OpenDocumentsModelTests PROPERTIES TIMEOUT 120)
@@ -224,6 +237,7 @@ qt_add_executable(DocumentSearchTests
         ${SRC}/ViewModels/DocumentSearchModel.cpp
         ${SRC}/ViewModels/DocumentSearchModel.h
         ${SRC}/ViewModels/DocumentModel.cpp
+        ${SRC}/ViewModels/MermaidCheck.cpp
         ${SRC}/ViewModels/ProblemMarks.cpp
         ${SRC}/ViewModels/ElementTreeModel.cpp
         ${SRC}/ViewModels/ProblemListModel.cpp
@@ -249,7 +263,8 @@ target_link_libraries(DocumentSearchTests PRIVATE
         Qt6::Test
         yaml-cpp::yaml-cpp
         sysmllib::sysmllib
-        md4c::md4c)
+        md4c::md4c
+        StructuraMermaid::Core)
 
 add_test(NAME DocumentSearchTests COMMAND DocumentSearchTests)
 set_tests_properties(DocumentSearchTests PROPERTIES TIMEOUT 120)

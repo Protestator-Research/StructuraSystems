@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 import StructuraSystems
+import StructuraSystems.Mermaid
 
 // Card for one textual element (row) of a document: preview by default, inline editor on demand.
 Pane {
@@ -22,6 +23,9 @@ Pane {
     property var continuedPackages: []
     /** Errors and warnings of the body as list of {start, length, line, severity, message}, positions in normalizedBody. */
     property var problemMarks: []
+    /** What a Mermaid card contains as {kind, errors, diagram, title, description} (see MermaidInfo), else empty. */
+    property var mermaidInfo: ({})
+    readonly property bool isMermaid: language === "Mermaid"
     /** The document of the card; its last parse supplies the names of the libraries for the code completion. */
     property DocumentModel document
     /** The hits of the find widget of the editor side. Null without a search. */
@@ -348,7 +352,7 @@ Pane {
                     x: Theme.spacingL
                     y: 0
                     width: parent.width - 2 * Theme.spacingL
-                    sourceComponent: card.editing ? editorComponent : card.language === "YAML" && card.headerTitle.length > 0 ? yamlComponent : card.isToc ? tocComponent : card.language === "Markdown" ? markdownComponent : codeComponent
+                    sourceComponent: card.editing ? editorComponent : card.language === "YAML" && card.headerTitle.length > 0 ? yamlComponent : card.isToc ? tocComponent : card.language === "Markdown" ? markdownComponent : card.isMermaid ? mermaidComponent : codeComponent
                 }
             }
 
@@ -681,7 +685,8 @@ Pane {
                 // Also attached to text that is not code (YAML) while there are hits to mark; then without syntax colours.
                 SysMLHighlighter {
                     id: codeHighlighter
-                    textDocument: (Theme.isCode(card.language) || card.searchRanges.length > 0) && card.body.length > 0 ? codeText.textDocument : null
+                    textDocument: (Theme.isCode(card.language) || card.searchRanges.length > 0 || (card.isMermaid && card.problemMarks.length > 0))
+                                  && card.body.length > 0 ? codeText.textDocument : null
                     darkTheme: Theme.dark
                     language: card.language
                     highlightSyntax: Theme.isCode(card.language)
@@ -706,6 +711,75 @@ Pane {
                 Component.onDestruction: {
                     if (card.searchTextItem === codeText)
                         card.searchTextItem = null
+                }
+            }
+        }
+    }
+
+    // A Mermaid card: the diagram if it can be drawn; the text where there is something to show in it (errors, search
+    // hits) or nothing to draw.
+    Component {
+        id: mermaidComponent
+
+        ColumnLayout {
+            id: mermaidView
+
+            readonly property bool drawable: card.mermaidInfo.kind === "sequence" && card.mermaidInfo.diagram === true
+                                             && (card.mermaidInfo.errors === true || card.searchRanges.length === 0)
+            readonly property bool sourceShown: !drawable || card.mermaidInfo.errors === true
+
+            spacing: Theme.spacingS
+
+            Loader {
+                Layout.fillWidth: true
+                active: mermaidView.sourceShown
+                visible: active
+                sourceComponent: codeComponent
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: card.mermaidInfo.kind === "other"
+                text: qsTr("This diagram type is not drawn yet.")
+                wrapMode: Text.Wrap
+                color: Theme.textOnSurfaceVariant
+                font: Theme.typeBodySmall
+            }
+
+            // Takes the width of the card and gets its height from the scale of the diagram, never the other way round.
+            Item {
+                id: diagramArea
+
+                readonly property real factor: width > 0 && diagram.implicitWidth > width ? width / diagram.implicitWidth : 1
+
+                Layout.fillWidth: true
+                visible: mermaidView.drawable
+                implicitHeight: Math.ceil(diagram.implicitHeight * factor)
+
+                SequenceDiagram {
+                    id: diagram
+
+                    x: Math.max(0, Math.round((diagramArea.width - width) / 2))
+                    width: Math.floor(implicitWidth * diagramArea.factor)
+                    height: Math.ceil(implicitHeight * diagramArea.factor)
+                    source: mermaidView.drawable ? card.body : ""
+                    dark: Theme.dark
+                    font: Theme.typeBodyMedium
+                    backgroundColor: Theme.surface
+                    textColor: Theme.textOnSurface
+                    lineColor: Theme.textOnSurfaceVariant
+                    participantColor: Theme.surfaceContainerHigh
+                    participantBorderColor: Theme.outline
+                    noteColor: Theme.warningContainer
+
+                    Accessible.role: Accessible.Graphic
+                    Accessible.name: card.mermaidInfo.title ? qsTr("Sequence diagram: %1").arg(card.mermaidInfo.title)
+                                                            : qsTr("Sequence diagram")
+                    Accessible.description: card.mermaidInfo.description ?? ""
+
+                    TapHandler {
+                        onDoubleTapped: card.startEdit()
+                    }
                 }
             }
         }
@@ -738,10 +812,13 @@ Pane {
 
             /**
              * Gives the editor the marks of the card. Not a binding: the highlighter moves the marks while the user types.
-             * They are only set while the text is the one they were found in, and only for code.
+             * They are only set while the text is the one they were found in, and only for code and Mermaid.
              */
             function applyProblemMarks() {
-                if (!Theme.isCode(languageBox.currentText) || card.problemMarks.length === 0)
+                const mermaid = languageBox.currentText === "Mermaid";
+                // The marks of a Mermaid card make no sense in another language and the other way round.
+                if (!(mermaid || Theme.isCode(languageBox.currentText)) || mermaid !== card.isMermaid
+                        || card.problemMarks.length === 0)
                     editorHighlighter.problemMarks = [];
                 else if (area.text === card.normalizedBody || area.text === card.body)
                     editorHighlighter.problemMarks = card.problemMarks;
@@ -832,7 +909,9 @@ Pane {
 
                     SysMLHighlighter {
                         id: editorHighlighter
-                        textDocument: Theme.isCode(languageBox.currentText) ? area.textDocument : null
+                        // Mermaid: only the underlines, no syntax colours.
+                        textDocument: Theme.isCode(languageBox.currentText) || languageBox.currentText === "Mermaid" ? area.textDocument : null
+                        highlightSyntax: Theme.isCode(languageBox.currentText)
                         darkTheme: Theme.dark
                         language: languageBox.currentText
                         errorColor: Theme.errorUnderline

@@ -21,6 +21,7 @@
 #include "../Services/CommitDelta.h"
 #include "../Services/DocumentStructure.h"
 #include "ElementTreeModel.h"
+#include "MermaidCheck.h"
 #include "ProblemListModel.h"
 
 namespace SysMLv2::REST {
@@ -133,9 +134,12 @@ namespace StructuraSystems::Client {
             ContinuedPackagesRole,
             /**
              * QVariantList of {start, length, line, severity, message}: the places of the parser problems in the body (see
-             * computeProblemMarks). Empty after the body or the language changed, until the next parse result.
+             * computeProblemMarks). Empty after the body or the language changed, until the next parse result; the marks of a
+             * Mermaid card are always current.
              */
-            ProblemMarksRole
+            ProblemMarksRole,
+            /** MermaidInfo::toMap of a Mermaid card, an empty map for all other cards. */
+            MermaidRole
         };
         Q_ENUM(Roles)
 
@@ -173,7 +177,7 @@ namespace StructuraSystems::Client {
         [[nodiscard]] ElementTreeModel *outline() const;
 
         Q_INVOKABLE void setBody(int row, const QString &body);
-        /** @param language one of "Markdown", "YAML", "SysMLv2", "KerML" */
+        /** @param language one of "Markdown", "YAML", "SysMLv2", "KerML", "Mermaid" */
         Q_INVOKABLE void setLanguage(int row, const QString &language);
         /** Moves the row so that it ends up at index @p to. */
         Q_INVOKABLE void moveRow(int from, int to);
@@ -265,7 +269,8 @@ namespace StructuraSystems::Client {
         /** Synchronous convenience: parseInputs + runParser + applyParseResult. @return problems() */
         QList<Problem> parse();
         /**
-         * The problems of the parser followed by the warnings about names that several cards declare ("'A::X' is also declared in
+         * The problems of the parser, then those of the Mermaid cards (always current, not touched by a parser run) and then the
+         * warnings about names that several cards declare ("'A::X' is also declared in
          * card 1", severity 2, on the later card). The latter are derived data: recomputed from the trees of the last parse
          * (see outline) on every parse result and row edit, not from edited text; a card without tree (syntax errors, not parsed
          * yet) takes no part, so the warnings can change while a card is broken.
@@ -319,7 +324,10 @@ namespace StructuraSystems::Client {
         /** Takes over project and commit created on the backend by an upload of this local document. Has no effect on a read-only document. */
         void applyUpload(std::shared_ptr<SysMLv2::REST::Project> project, std::shared_ptr<SysMLv2::REST::Commit> commit);
 
-        /** Normalizes arbitrary language strings of elements to "Markdown", "YAML", "SysMLv2" or "KerML". */
+        /**
+         * Normalizes arbitrary language strings of elements to "Markdown", "YAML", "SysMLv2", "KerML" or "Mermaid". For Mermaid
+         * only the first word counts (the info string of a fence may carry more); the stored string is not changed.
+         */
         static QString normalizeLanguage(const QString &language);
 
     signals:
@@ -352,12 +360,15 @@ namespace StructuraSystems::Client {
             QVariantList ContinuedPackages;   ///< Role ContinuedPackagesRole, set by remergeOutline
             QVariantList ProblemMarks;        ///< Role ProblemMarksRole, set by remapProblems
             bool MarksStale = false;          ///< The positions of the problems belong to an older text of the card
+            MermaidInfo Mermaid;              ///< Of the current body, only for Mermaid cards (see updateMermaid)
         };
 
         void loadRows();
         /** Gives the workspace the project and commit whose usages it may use. */
         void syncRemote();
         void updateHeader(Row &row) const;
+        /** Reads the body of a Mermaid card again; call when the body or the language changed. */
+        static void updateMermaid(Row &row);
         /** Initializes the root in Elements without marking the document modified. */
         void initializeDocumentStructure();
         /** Releases the document-owned graph, not the parser workspace or the server base. */
@@ -372,8 +383,9 @@ namespace StructuraSystems::Client {
         [[nodiscard]] bool validRow(int row) const;
         /**
          * Sets Problem::Row of the stored problems from their element id, the ProblemCount and the problem marks of the rows;
-         * drops the problems of cards that are gone. Call after the rows were changed.
-         * @return true if a problem was moved or dropped; the caller emits the signal that fits.
+         * drops the problems of cards that are gone and collects the Mermaid problems of the rows. Call after the rows were
+         * changed.
+         * @return true if a problem was added, moved or dropped; the caller emits the signal that fits.
          */
         bool remapProblems();
         /** Forgets the problem marks of a card whose text or language changed. */
@@ -402,6 +414,7 @@ namespace StructuraSystems::Client {
         QString OwnFile;
         std::shared_ptr<RemoteLibraries> Remote;
         QList<Problem> ParserProblems;
+        QList<Problem> MermaidProblems;   ///< Derived from the Mermaid cards by remapProblems, survives parser runs
         QList<Problem> MergeProblems;     ///< Derived from the trees by remergeOutline, never kept across a change
         ElementTreeModel *Outline = nullptr;   ///< Owned by the DocumentModel (QObject parent)
         std::shared_ptr<const NameIndex> Names;

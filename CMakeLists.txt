@@ -109,6 +109,11 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/out)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/out)
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/out)
 
+# Mermaid diagrams: an independent library (later its own package). Its tests and examples are not built from here.
+# The ANTLR runtime is found here so that its target is visible to everything that links the static library.
+find_package(antlr4-runtime REQUIRED)
+add_subdirectory(mermaid)
+
 add_subdirectory(./stucturasystems/)
 
 if(RUN_TESTS)

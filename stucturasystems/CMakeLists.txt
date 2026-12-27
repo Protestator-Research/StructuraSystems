@@ -197,6 +197,8 @@ qt_add_qml_module(StructuraSystems
             src/ViewModels/DigitalTwinProjectModel.h
             src/ViewModels/DocumentModel.cpp
             src/ViewModels/DocumentModel.h
+            src/ViewModels/MermaidCheck.cpp
+            src/ViewModels/MermaidCheck.h
             src/ViewModels/DocumentSearch.cpp
             src/ViewModels/DocumentSearch.h
             src/ViewModels/DocumentSearchModel.cpp
@@ -242,7 +244,9 @@ target_link_libraries(StructuraSystems PUBLIC
         md4c::md4c
         sysmllib::sysmllib
         yaml-cpp::yaml-cpp
-        Qt6Keychain::Qt6Keychain)
+        Qt6Keychain::Qt6Keychain
+        StructuraMermaid::Core
+        StructuraMermaid::Qt)
 
 # The version is shown by QCoreApplication::applicationVersion().
 target_compile_definitions(StructuraSystems PRIVATE STRUCTURA_VERSION_STRING="${STRUCTURA_VERSION}")
