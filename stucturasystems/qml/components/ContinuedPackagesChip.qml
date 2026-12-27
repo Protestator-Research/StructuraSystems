@@ -194,7 +194,7 @@ Item {
                     radius: 4
                     color: "transparent"
                     border.width: link.activeFocus ? 1 : 0
-                    border.color: Theme.accent
+                    border.color: Theme.primary
                 }
 
                 Label {
@@ -244,7 +244,7 @@ Item {
                 radius: 4
                 color: "transparent"
                 border.width: moreLink.activeFocus ? 1 : 0
-                border.color: Theme.accent
+                border.color: Theme.primary
             }
             Label {
                 id: moreLabel
@@ -292,7 +292,7 @@ Item {
             radius: 4
             color: "transparent"
             border.width: compactLink.activeFocus ? 1 : 0
-            border.color: Theme.accent
+            border.color: Theme.primary
         }
 
         Row {

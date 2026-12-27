@@ -99,7 +99,7 @@ AppDialog {
                 spacing: 6
                 Label {
                     text: qsTr("Start with")
-                    color: Theme.textSecondary
+                    color: Theme.textOnSurfaceVariant
                 }
                 SegmentedControl {
                     id: startView

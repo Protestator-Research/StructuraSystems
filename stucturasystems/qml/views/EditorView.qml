@@ -184,7 +184,7 @@ Item {
         model: view.document
         clip: true
         topMargin: Theme.spacingS
-        bottomMargin: fab.height + 3 * Theme.spacingL
+        bottomMargin: fab.height + outlineButton.height + 3 * Theme.spacingL
         boundsBehavior: Flickable.StopAtBounds
         // Keeps cards (and an open editor with unsaved text) alive while they are scrolled out of view.
         cacheBuffer: 4000
@@ -215,6 +215,7 @@ Item {
             required property ElementTreeModel elementTree
             required property int elementCount
             required property var continuedPackages
+            required property var problemMarks
 
             width: list.width
             height: card.implicitHeight + divider.implicitHeight
@@ -233,6 +234,7 @@ Item {
                 elementTree: delegate.elementTree
                 elementCount: delegate.elementCount
                 continuedPackages: delegate.continuedPackages
+                problemMarks: delegate.problemMarks
                 document: view.document
                 search: view.search
                 tableOfContents: view.document ? view.document.tableOfContents : []
@@ -299,6 +301,28 @@ Item {
         visible: view.document !== null && view.document.count === 0
         text: qsTr("This document is empty. Use \"New element\" to add content.")
         color: Theme.textOnSurfaceVariant
+    }
+
+    // ---------------------------------------------------------------- outline button
+    // Opens or closes the outline panel; sits above the extended FAB.
+    IconToolButton {
+        id: outlineButton
+
+        anchors.right: fab.right
+        anchors.bottom: fab.top
+        anchors.bottomMargin: Theme.spacingS
+        enabled: view.document !== null
+        iconSource: Theme.iconProject
+        tip: view.outlineOpen ? qsTr("Hide the document outline") : qsTr("Show the document outline")
+        toggle: true
+        checked: view.outlineOpen
+        containerFill: Theme.surface
+        containerOutline: Theme.outlineVariant
+        onClicked: {
+            view.outlineOpen = !view.outlineOpen
+            if (view.outlineOpen)
+                Qt.callLater(outlinePanel.focusTree)
+        }
     }
 
     // ---------------------------------------------------------------- extended FAB

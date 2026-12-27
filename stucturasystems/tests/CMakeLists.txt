@@ -144,6 +144,8 @@ find_package(yaml-cpp REQUIRED)
 qt_add_executable(OnlineDocumentTests
         tst_OnlineDocument.cpp
         ${SRC}/ViewModels/DocumentModel.cpp
+        ${SRC}/ViewModels/ProblemMarks.cpp
+        ${SRC}/ViewModels/DocumentSearch.cpp
         ${SRC}/ViewModels/ElementTreeModel.cpp
         ${SRC}/ViewModels/ProblemListModel.cpp
         # The names of the model for the code completion (DocumentWorkspace builds the index, DocumentModel keeps it).
@@ -182,6 +184,8 @@ qt_add_executable(OpenDocumentsModelTests
         ${SRC}/ViewModels/OpenDocumentsModel.cpp
         ${SRC}/ViewModels/OpenDocumentsModel.h
         ${SRC}/ViewModels/DocumentModel.cpp
+        ${SRC}/ViewModels/ProblemMarks.cpp
+        ${SRC}/ViewModels/DocumentSearch.cpp
         ${SRC}/ViewModels/ElementTreeModel.cpp
         ${SRC}/ViewModels/ProblemListModel.cpp
         ${SRC}/ViewModels/CompletionEngine.cpp
@@ -220,6 +224,7 @@ qt_add_executable(DocumentSearchTests
         ${SRC}/ViewModels/DocumentSearchModel.cpp
         ${SRC}/ViewModels/DocumentSearchModel.h
         ${SRC}/ViewModels/DocumentModel.cpp
+        ${SRC}/ViewModels/ProblemMarks.cpp
         ${SRC}/ViewModels/ElementTreeModel.cpp
         ${SRC}/ViewModels/ProblemListModel.cpp
         ${SRC}/ViewModels/CompletionEngine.cpp
@@ -479,3 +484,18 @@ target_link_libraries(MarkdownCodeFontTests PRIVATE Qt6::Core Qt6::Gui Qt6::Qml 
 
 add_test(NAME MarkdownCodeFontTests COMMAND MarkdownCodeFontTests)
 set_tests_properties(MarkdownCodeFontTests PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# The places of errors and warnings in the code cards: the ranges and their underlines in a TextEdit.
+qt_add_executable(ProblemMarksTests
+        tst_ProblemMarks.cpp
+        ${SRC}/ViewModels/ProblemMarks.cpp
+        ${SRC}/ViewModels/ProblemMarks.h
+        ${SRC}/ViewModels/DocumentSearch.cpp
+        ${SRC}/ViewModels/SysMLHighlighter.cpp
+        ${SRC}/ViewModels/SysMLHighlighter.h
+        ${SRC}/ViewModels/LanguageKeywords.cpp)
+
+target_link_libraries(ProblemMarksTests PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test sysmllib::sysmllib)
+
+add_test(NAME ProblemMarksTests COMMAND ProblemMarksTests)
+set_tests_properties(ProblemMarksTests PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

@@ -994,6 +994,41 @@ private slots:
         QVERIFY(foreign->supplier() == SemanticGraph{sources.front().Elements.front()});
     }
 
+    /** The places of the parser problems are part of the card: gone after an edit, and they follow the card. */
+    void problemMarksFollowTheCard() {
+        using namespace KerML::Entities;
+        DocumentModel document(project(), nullptr, std::vector<std::shared_ptr<Element>>{});
+        document.insertElement(0, QStringLiteral("SysMLv2"));
+        document.setBody(0, QStringLiteral("package First { part def A; }"));
+        document.insertElement(1, QStringLiteral("SysMLv2"));
+        document.setBody(1, QStringLiteral("package P {\r\n    part def ;\r\n}"));
+        const auto marksOf = [&document](int row) {
+            return document.data(document.index(row), DocumentModel::ProblemMarksRole).toList();
+        };
+        const auto workspace = smallWorkspace();
+        QVERIFY(document.applyParseResult(DocumentModel::runParser(document.parseInputs(), "Test", workspace)));
+        QVERIFY(marksOf(0).isEmpty());
+        const auto marks = marksOf(1);
+        QVERIFY(!marks.isEmpty());
+        QCOMPARE(marks.first().toMap().value("line").toInt(), 2);
+
+        document.moveRow(1, 0);
+        QCOMPARE(marksOf(0), marks);
+        QVERIFY(marksOf(1).isEmpty());
+
+        const int count = document.data(document.index(0), DocumentModel::ProblemCountRole).toInt();
+        document.setBody(0, QStringLiteral("package P {\n    part def ; \n}"));
+        QVERIFY(marksOf(0).isEmpty());
+        document.moveRow(0, 1);   // must not bring the old positions back
+        QVERIFY(marksOf(1).isEmpty());
+        QCOMPARE(document.data(document.index(1), DocumentModel::ProblemCountRole).toInt(), count);
+
+        QVERIFY(document.applyParseResult(DocumentModel::runParser(document.parseInputs(), "Test", workspace)));
+        QVERIFY(!marksOf(1).isEmpty());
+        document.setLanguage(1, QStringLiteral("Markdown"));
+        QVERIFY(marksOf(1).isEmpty());
+    }
+
     /** A stale result must not replace the semantic preview of the current document. */
     void staleParsedSnapshotDoesNotReplaceElements() {
         using namespace KerML::Entities;

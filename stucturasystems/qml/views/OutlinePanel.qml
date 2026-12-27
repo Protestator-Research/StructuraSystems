@@ -35,7 +35,7 @@ Pane {
     }
 
     padding: 0
-    Material.background: Theme.panel
+    Material.background: Theme.surfaceContainerLow
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Document outline")
 
@@ -67,7 +67,7 @@ Pane {
                 elide: Text.ElideRight
                 font.pixelSize: 15
                 font.weight: Font.Medium
-                color: Theme.textPrimary
+                color: Theme.textOnSurface
             }
             IconToolButton {
                 iconSource: Theme.iconClose
@@ -206,7 +206,7 @@ Pane {
 
                         Label {
                             text: node.elementType
-                            color: Theme.textSecondary
+                            color: Theme.textOnSurfaceVariant
                             font.pixelSize: 11
                             Layout.maximumWidth: 110
                             elide: Text.ElideRight
@@ -216,7 +216,7 @@ Pane {
                             Layout.minimumWidth: 20
                             text: node.label
                             elide: Text.ElideRight
-                            color: Theme.textPrimary
+                            color: Theme.textOnSurface
                             font.italic: node.name.length === 0
                         }
                         // Subtle marker: several cards contribute to this node.
@@ -225,16 +225,16 @@ Pane {
                             implicitWidth: countLabel.implicitWidth + 10
                             implicitHeight: 16
                             radius: 8
-                            color: Qt.alpha(Theme.accent, Theme.dark ? 0.22 : 0.12)
+                            color: Qt.alpha(Theme.primary, Theme.dark ? 0.22 : 0.12)
                             border.width: 1
-                            border.color: Qt.alpha(Theme.accent, 0.45)
+                            border.color: Qt.alpha(Theme.primary, 0.45)
 
                             Label {
                                 id: countLabel
                                 anchors.centerIn: parent
                                 text: qsTr("%1 cards").arg(node.cardCount)
                                 font.pixelSize: 10
-                                color: Theme.accent
+                                color: Theme.primary
                             }
                         }
                     }
@@ -248,7 +248,7 @@ Pane {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: qsTr("No outline yet. Parse the document (F5) to see its packages and elements.")
-                color: Theme.textSecondary
+                color: Theme.textOnSurfaceVariant
             }
         }
     }

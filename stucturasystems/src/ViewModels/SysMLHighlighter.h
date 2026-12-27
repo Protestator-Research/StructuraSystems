@@ -10,6 +10,7 @@
 #include <QPointer>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QQuickTextDocument>
 #include <QSyntaxHighlighter>
 #include <QtQml/qqmlregistration.h>
@@ -17,7 +18,8 @@
 namespace StructuraSystems::Client {
     /**
      * QML facing syntax highlighter for SysMLv2 and KerML text. Attach it to the textDocument of a TextEdit/TextArea.
-     * It also marks the hits of a search (a background colour on top of the syntax colours), see searchRanges.
+     * It also marks the hits of a search (a background colour on top of the syntax colours), see searchRanges, and underlines
+     * the places of errors and warnings, see problemMarks.
      */
     class SysMLHighlighter : public QObject {
         Q_OBJECT
@@ -35,6 +37,17 @@ namespace StructuraSystems::Client {
         Q_PROPERTY(QColor searchColor READ searchColor WRITE setSearchColor NOTIFY searchColorsChanged)
         Q_PROPERTY(QColor currentSearchColor READ currentSearchColor WRITE setCurrentSearchColor NOTIFY searchColorsChanged)
         Q_PROPERTY(QColor currentSearchTextColor READ currentSearchTextColor WRITE setCurrentSearchTextColor NOTIFY searchColorsChanged)
+        /**
+         * Errors and warnings as list of {start, length, severity, message}, positions in the text document. While the text is
+         * edited the marks behind a change move with their text and the marks that are touched are dropped; setting the property
+         * (also to the same value) restores them.
+         */
+        Q_PROPERTY(QVariantList problemMarks READ problemMarks WRITE setProblemMarks NOTIFY problemMarksChanged)
+        /** Colours of the underlines of errors (severity 3) and warnings (severity 2). */
+        Q_PROPERTY(QColor errorColor READ errorColor WRITE setErrorColor NOTIFY problemColorsChanged)
+        Q_PROPERTY(QColor warningColor READ warningColor WRITE setWarningColor NOTIFY problemColorsChanged)
+        /** The lines that are marked right now: line index (from 0) to the highest severity in it. */
+        Q_PROPERTY(QVariantMap problemLines READ problemLines NOTIFY problemLinesChanged)
     public:
         explicit SysMLHighlighter(QObject *parent = nullptr);
         ~SysMLHighlighter() override;
@@ -64,6 +77,16 @@ namespace StructuraSystems::Client {
         [[nodiscard]] QColor currentSearchTextColor() const;
         void setCurrentSearchTextColor(const QColor &color);
 
+        [[nodiscard]] QVariantList problemMarks() const;
+        void setProblemMarks(const QVariantList &problemMarks);
+        [[nodiscard]] QColor errorColor() const;
+        void setErrorColor(const QColor &color);
+        [[nodiscard]] QColor warningColor() const;
+        void setWarningColor(const QColor &color);
+        [[nodiscard]] QVariantMap problemLines() const;
+        /** The messages of the marks at the character @p position (errors first), empty if there is none. */
+        Q_INVOKABLE [[nodiscard]] QString problemAt(int position) const;
+
     signals:
         void textDocumentChanged();
         void darkThemeChanged();
@@ -72,6 +95,9 @@ namespace StructuraSystems::Client {
         void searchRangesChanged();
         void currentSearchStartChanged();
         void searchColorsChanged();
+        void problemMarksChanged();
+        void problemColorsChanged();
+        void problemLinesChanged();
 
     private:
         /** Passes the search state to the highlighter of the text document. */
@@ -81,6 +107,11 @@ namespace StructuraSystems::Client {
          * change together, and every change of the highlighter formats the whole text again.
          */
         void scheduleApplySearch();
+        /** Passes the marks and their colours to the highlighter of the text document. */
+        void applyProblems();
+        /** Like scheduleApplySearch; a text that is set together with the marks is in the document by then. */
+        void scheduleApplyProblems();
+        void applyProblemColors();
 
         QPointer<QQuickTextDocument> TextDocument;
         QPointer<QSyntaxHighlighter> Highlighter;
@@ -93,6 +124,10 @@ namespace StructuraSystems::Client {
         QColor SearchColor = QColor(255, 222, 170);
         QColor CurrentSearchColor = QColor(255, 183, 77);
         QColor CurrentSearchTextColor;
+        bool ApplyProblemsPending = false;
+        QVariantList ProblemMarks;
+        QColor ErrorColor = QColor(186, 26, 26);
+        QColor WarningColor = QColor(224, 168, 0);
     };
 }
 

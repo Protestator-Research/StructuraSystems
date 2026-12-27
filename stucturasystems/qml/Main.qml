@@ -327,6 +327,10 @@ ApplicationWindow {
             y = windowState.y
         }
         destination = Math.max(0, Math.min(AppController.digitalTwinsEnabled ? 2 : 1, windowState.destination))
+        // The settings can choose the start view (1 = local projects, 2 = online projects) instead of the last used one.
+        const startView = AppController.settings.startView
+        if (startView === 1 || startView === 2)
+            destination = startView - 1
         problemsSheet.bodyHeight = Math.max(problemsSheet.minBodyHeight,
                                             Math.min(problemsSheet.maxBodyHeight, windowState.problemsHeight))
         // A chosen start view opens the panel, otherwise it would not be visible if the panel was closed last time.

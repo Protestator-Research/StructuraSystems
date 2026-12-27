@@ -20,6 +20,8 @@ Pane {
     required property int elementCount
     /** Packages this card continues, as list of {name, row}: row of the card that declares the package first. */
     property var continuedPackages: []
+    /** Errors and warnings of the body as list of {start, length, line, severity, message}, positions in normalizedBody. */
+    property var problemMarks: []
     /** The document of the card; its last parse supplies the names of the libraries for the code completion. */
     property DocumentModel document
     /** The hits of the find widget of the editor side. Null without a search. */
@@ -64,6 +66,14 @@ Pane {
     signal tocEntryActivated(int row)
     /** The tree row of the current element hit is selected (the search then makes sure it is visible). */
     signal searchHitShown
+
+    /** Colours of the line numbers for the marked lines of a highlighter (see SysMLHighlighter.problemLines). */
+    function problemLineColors(lines) {
+        const colors = {}
+        for (const line in lines)
+            colors[line] = Theme.severityColor(lines[line])
+        return colors
+    }
 
     function startEdit() {
         if (!locked)
@@ -648,6 +658,7 @@ Pane {
                 Layout.preferredWidth: implicitWidth
                 visible: card.body.length > 0
                 target: codeText
+                lineColors: card.problemLineColors(codeHighlighter.problemLines)
             }
 
             TextEdit {
@@ -669,6 +680,7 @@ Pane {
 
                 // Also attached to text that is not code (YAML) while there are hits to mark; then without syntax colours.
                 SysMLHighlighter {
+                    id: codeHighlighter
                     textDocument: (Theme.isCode(card.language) || card.searchRanges.length > 0) && card.body.length > 0 ? codeText.textDocument : null
                     darkTheme: Theme.dark
                     language: card.language
@@ -678,6 +690,13 @@ Pane {
                     searchColor: Theme.warningContainer
                     currentSearchColor: Theme.warning
                     currentSearchTextColor: Theme.textOnWarning
+                    problemMarks: card.problemMarks
+                    errorColor: Theme.errorUnderline
+                    warningColor: Theme.warningUnderline
+                }
+                ProblemToolTip {
+                    textItem: codeText
+                    highlighter: codeHighlighter
                 }
                 TapHandler {
                     onDoubleTapped: card.startEdit()
@@ -717,7 +736,36 @@ Pane {
                 area.select(card.currentSearchStart, card.currentSearchStart + hits.currentLength);
             }
 
+            /**
+             * Gives the editor the marks of the card. Not a binding: the highlighter moves the marks while the user types.
+             * They are only set while the text is the one they were found in, and only for code.
+             */
+            function applyProblemMarks() {
+                if (!Theme.isCode(languageBox.currentText) || card.problemMarks.length === 0)
+                    editorHighlighter.problemMarks = [];
+                else if (area.text === card.normalizedBody || area.text === card.body)
+                    editorHighlighter.problemMarks = card.problemMarks;
+            }
+
+            Connections {
+                target: card
+
+                function onProblemMarksChanged() {
+                    editor.applyProblemMarks();
+                }
+            }
+
+            // A new parse result with the same places as before restores what editing has moved or removed.
+            Connections {
+                target: card.document
+
+                function onProblemsChanged() {
+                    editor.applyProblemMarks();
+                }
+            }
+
             Component.onCompleted: {
+                applyProblemMarks();
                 area.forceActiveFocus();
                 area.cursorPosition = area.length;
                 revealSearchHit();
@@ -744,6 +792,7 @@ Pane {
                     Layout.preferredWidth: implicitWidth
                     visible: languageBox.currentText !== "Markdown"
                     target: area
+                    lineColors: card.problemLineColors(editorHighlighter.problemLines)
                 }
 
                 TextArea {
@@ -782,9 +831,17 @@ Pane {
                     }
 
                     SysMLHighlighter {
+                        id: editorHighlighter
                         textDocument: Theme.isCode(languageBox.currentText) ? area.textDocument : null
                         darkTheme: Theme.dark
                         language: languageBox.currentText
+                        errorColor: Theme.errorUnderline
+                        warningColor: Theme.warningUnderline
+                    }
+
+                    ProblemToolTip {
+                        textItem: area
+                        highlighter: editorHighlighter
                     }
 
                     // Suggestions of keywords, snippets and names (IDE style). Never takes the focus.
@@ -869,6 +926,7 @@ Pane {
                     model: Theme.languages
                     currentIndex: Math.max(0, Theme.languages.indexOf(card.language))
                     Accessible.name: qsTr("Language")
+                    onCurrentTextChanged: editor.applyProblemMarks()
                 }
                 Item {
                     Layout.fillWidth: true

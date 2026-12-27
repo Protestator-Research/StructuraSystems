@@ -6,6 +6,7 @@
 #include "LanguageKeywords.h"
 
 #include <algorithm>
+#include <functional>
 #include <utility>
 
 #include <QColor>
@@ -13,7 +14,9 @@
 #include <QList>
 #include <QMetaObject>
 #include <QSet>
+#include <QStringList>
 #include <QSyntaxHighlighter>
+#include <QTextBlock>
 #include <QTextCharFormat>
 #include <QTextDocument>
 
@@ -34,8 +37,70 @@ namespace StructuraSystems::Client {
      */
     class SysMLSyntaxHighlighter : public QSyntaxHighlighter {
     public:
+        struct ProblemMark {
+            int Start = 0;
+            int Length = 0;
+            int Severity = 0;
+            QString Message;
+
+            bool operator==(const ProblemMark &) const = default;
+        };
+
         explicit SysMLSyntaxHighlighter(QTextDocument *document) : QSyntaxHighlighter(document) {
             applyColors();
+            // Connected after QSyntaxHighlighter itself: the changed block is already formatted with the old positions when
+            // followChange runs, so it is highlighted again afterwards.
+            connect(document, &QTextDocument::contentsChange, this,
+                    [this](int position, int, int) { followChange(position); });
+        }
+
+        /** Called when the marked lines may have changed. */
+        void setLinesChangedCallback(std::function<void()> callback) {
+            LinesChanged = std::move(callback);
+        }
+
+        void setProblems(QList<ProblemMark> marks) {
+            const QString text = document()->toPlainText();
+            marks.removeIf([&text](const ProblemMark &mark) {
+                return mark.Severity < 2 || mark.Start < 0 || mark.Length <= 0 || mark.Start + mark.Length > text.size();
+            });
+            // Errors last, so their underline wins where marks overlap.
+            std::stable_sort(marks.begin(), marks.end(),
+                             [](const ProblemMark &a, const ProblemMark &b) { return a.Severity < b.Severity; });
+            Snapshot = text;
+            if (marks == Marks)
+                return;
+            Marks = std::move(marks);
+            rehighlight();
+            notifyLines();
+        }
+
+        void setProblemColors(const QColor &error, const QColor &warning) {
+            if (ErrorColor == error && WarningColor == warning)
+                return;
+            ErrorColor = error;
+            WarningColor = warning;
+            if (!Marks.isEmpty())
+                rehighlight();
+        }
+
+        [[nodiscard]] QVariantMap problemLines() const {
+            QVariantMap lines;
+            for (const auto &mark : Marks) {   // sorted by severity: the highest one of a line stays
+                const QTextBlock block = document()->findBlock(mark.Start);
+                if (block.isValid())
+                    lines.insert(QString::number(block.blockNumber()), mark.Severity);
+            }
+            return lines;
+        }
+
+        [[nodiscard]] QString problemAt(int position) const {
+            QStringList messages;
+            for (auto it = Marks.crbegin(); it != Marks.crend(); ++it) {
+                if (position >= it->Start && position < it->Start + it->Length && !messages.contains(it->Message))
+                    messages.append(it->Message);
+            }
+            return messages.join(QLatin1Char('\n'));
         }
 
         void setDark(bool dark) {
@@ -88,9 +153,83 @@ namespace StructuraSystems::Client {
             else
                 setCurrentBlockState(Normal);
             markSearchHits(text);
+            markProblems(text);
         }
 
     private:
+        /** Adds the wavy underlines of errors and warnings to the formats of the block. */
+        void markProblems(const QString &text) {
+            const int blockStart = currentBlock().position();
+            const int blockEnd = blockStart + int(text.length());
+            for (const auto &mark : std::as_const(Marks)) {
+                const int from = qMax(mark.Start, blockStart);
+                const int to = qMin(mark.Start + mark.Length, blockEnd);
+                for (int i = from; i < to; ++i) {
+                    QTextCharFormat merged = format(i - blockStart);
+                    merged.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+                    merged.setUnderlineColor(mark.Severity >= 3 ? ErrorColor : WarningColor);
+                    setFormat(i - blockStart, 1, merged);
+                }
+            }
+        }
+
+        /**
+         * Moves the marks behind a change of the text with it and drops those the change touched. The changed range is taken from
+         * the texts themselves: contentsChange is also emitted for changes of formats and may report more than what changed.
+         */
+        void followChange(int position) {
+            if (Marks.isEmpty())
+                return;
+            const QString text = document()->toPlainText();
+            if (text == Snapshot)
+                return;
+            const int oldLength = int(Snapshot.size());
+            const int newLength = int(text.size());
+            const int shortest = qMin(oldLength, newLength);
+            int prefix = 0;
+            while (prefix < shortest && Snapshot.at(prefix) == text.at(prefix))
+                ++prefix;
+            int suffix = 0;
+            while (suffix < shortest && Snapshot.at(oldLength - 1 - suffix) == text.at(newLength - 1 - suffix))
+                ++suffix;
+            // In a run of equal characters several ranges explain the change: take the one the document reports.
+            if (prefix + suffix > shortest) {
+                prefix = qBound(shortest - suffix, position, prefix);
+                suffix = shortest - prefix;
+            }
+            const int changedEnd = oldLength - suffix;
+
+            QList<ProblemMark> kept;
+            for (ProblemMark mark : std::as_const(Marks)) {
+                if (mark.Start + mark.Length > prefix) {
+                    if (mark.Start < changedEnd)
+                        continue;
+                    mark.Start += newLength - oldLength;
+                }
+                kept.append(std::move(mark));
+            }
+            Marks = std::move(kept);
+            Snapshot = text;
+            scheduleRehighlight();
+        }
+
+        /** Not from within contentsChange: highlighting changes the layout of the document that is just being edited. */
+        void scheduleRehighlight() {
+            if (RehighlightPending)
+                return;
+            RehighlightPending = true;
+            QMetaObject::invokeMethod(this, [this] {
+                RehighlightPending = false;
+                rehighlight();
+                notifyLines();
+            }, Qt::QueuedConnection);
+        }
+
+        void notifyLines() const {
+            if (LinesChanged)
+                LinesChanged();
+        }
+
         /** Puts the background of the search hits on top of the syntax formats of the block. */
         void markSearchHits(const QString &text) {
             if (Ranges.isEmpty())
@@ -264,6 +403,12 @@ namespace StructuraSystems::Client {
         QColor MatchColor = QColor(255, 222, 170);
         QColor CurrentColor = QColor(255, 183, 77);
         QColor CurrentTextColor;
+        QList<ProblemMark> Marks;
+        QString Snapshot;   ///< The text the positions of Marks refer to
+        bool RehighlightPending = false;
+        QColor ErrorColor;
+        QColor WarningColor;
+        std::function<void()> LinesChanged;
         QTextCharFormat KeywordFormat;
         QTextCharFormat TypeFormat;
         QTextCharFormat StringFormat;
@@ -294,10 +439,13 @@ namespace StructuraSystems::Client {
             highlighter->setDark(DarkTheme);
             highlighter->setLanguage(Language);
             highlighter->setSyntaxEnabled(HighlightSyntax);
+            highlighter->setLinesChangedCallback([this] { emit problemLinesChanged(); });
             Highlighter = highlighter;
             applySearch();
+            scheduleApplyProblems();
         }
         emit textDocumentChanged();
+        emit problemLinesChanged();
     }
 
     bool SysMLHighlighter::darkTheme() const {
@@ -397,6 +545,79 @@ namespace StructuraSystems::Client {
         CurrentSearchTextColor = color;
         scheduleApplySearch();
         emit searchColorsChanged();
+    }
+
+    QVariantList SysMLHighlighter::problemMarks() const {
+        return ProblemMarks;
+    }
+
+    void SysMLHighlighter::setProblemMarks(const QVariantList &problemMarks) {
+        // Also applied for an unchanged value: editing may have moved or dropped marks in the meantime.
+        scheduleApplyProblems();
+        if (ProblemMarks == problemMarks)
+            return;
+        ProblemMarks = problemMarks;
+        emit problemMarksChanged();
+    }
+
+    QColor SysMLHighlighter::errorColor() const {
+        return ErrorColor;
+    }
+
+    void SysMLHighlighter::setErrorColor(const QColor &color) {
+        if (ErrorColor == color)
+            return;
+        ErrorColor = color;
+        applyProblemColors();
+        emit problemColorsChanged();
+    }
+
+    QColor SysMLHighlighter::warningColor() const {
+        return WarningColor;
+    }
+
+    void SysMLHighlighter::setWarningColor(const QColor &color) {
+        if (WarningColor == color)
+            return;
+        WarningColor = color;
+        applyProblemColors();
+        emit problemColorsChanged();
+    }
+
+    QVariantMap SysMLHighlighter::problemLines() const {
+        return Highlighter ? static_cast<SysMLSyntaxHighlighter *>(Highlighter.data())->problemLines() : QVariantMap();
+    }
+
+    QString SysMLHighlighter::problemAt(int position) const {
+        return Highlighter ? static_cast<SysMLSyntaxHighlighter *>(Highlighter.data())->problemAt(position) : QString();
+    }
+
+    void SysMLHighlighter::applyProblemColors() {
+        if (Highlighter)
+            static_cast<SysMLSyntaxHighlighter *>(Highlighter.data())->setProblemColors(ErrorColor, WarningColor);
+    }
+
+    void SysMLHighlighter::scheduleApplyProblems() {
+        if (ApplyProblemsPending)
+            return;
+        ApplyProblemsPending = true;
+        QMetaObject::invokeMethod(this, [this] {
+            ApplyProblemsPending = false;
+            applyProblems();
+        }, Qt::QueuedConnection);
+    }
+
+    void SysMLHighlighter::applyProblems() {
+        if (!Highlighter)
+            return;
+        QList<SysMLSyntaxHighlighter::ProblemMark> marks;
+        for (const QVariant &entry : std::as_const(ProblemMarks)) {
+            const auto map = entry.toMap();
+            marks.append({map.value(QStringLiteral("start")).toInt(), map.value(QStringLiteral("length")).toInt(),
+                          map.value(QStringLiteral("severity")).toInt(), map.value(QStringLiteral("message")).toString()});
+        }
+        applyProblemColors();
+        static_cast<SysMLSyntaxHighlighter *>(Highlighter.data())->setProblems(std::move(marks));
     }
 
     void SysMLHighlighter::scheduleApplySearch() {

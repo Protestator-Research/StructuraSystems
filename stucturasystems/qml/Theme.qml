@@ -80,6 +80,10 @@ QtObject {
     readonly property color textOnWarning: dark ? "#422c00" : "#ffffff"
     readonly property color warningContainer: dark ? "#5f4100" : "#ffdeaa"
     readonly property color textOnWarningContainer: dark ? "#ffdeaa" : "#271900"
+    // Wavy underline of warnings in code: clearly yellow in both themes (not for text).
+    readonly property color warningUnderline: dark ? "#ffd54f" : "#e0a800"
+    // Wavy underline of errors in code: Theme.error is a pale pink in the dark theme.
+    readonly property color errorUnderline: dark ? "#ff5449" : "#ba1a1a"
 
     // Custom: info
     readonly property color info: dark ? "#69d3ff" : "#006684"

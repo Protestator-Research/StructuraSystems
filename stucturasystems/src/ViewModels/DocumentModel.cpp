@@ -35,6 +35,7 @@
 #include <sysmlv2/service/implementation/ElementNavigationService.h>
 
 #include "CompletionEngine.h"
+#include "ProblemMarks.h"
 #include "../Models/Libraries/DocumentMerge.h"
 #include "../Models/Libraries/DocumentWorkspace.h"
 #include "../Models/Libraries/LibraryWorkspace.h"
@@ -304,6 +305,8 @@ namespace StructuraSystems::Client {
                 return row.ElementTree ? row.ElementTree->count() : 0;
             case ContinuedPackagesRole:
                 return row.ContinuedPackages;
+            case ProblemMarksRole:
+                return row.ProblemMarks;
             default:
                 return {};
         }
@@ -345,7 +348,8 @@ namespace StructuraSystems::Client {
             {ProblemCountRole, "problemCount"},
             {ElementTreeRole, "elementTree"},
             {ElementCountRole, "elementCount"},
-            {ContinuedPackagesRole, "continuedPackages"}
+            {ContinuedPackagesRole, "continuedPackages"},
+            {ProblemMarksRole, "problemMarks"}
         };
     }
 
@@ -492,7 +496,8 @@ namespace StructuraSystems::Client {
             return;
         entry.Element->setBody(newBody);
         updateHeader(entry);
-        markEdited(row, {BodyRole, HeaderTitleRole, HeaderAuthorRole});
+        invalidateProblemMarks(entry);
+        markEdited(row, {BodyRole, HeaderTitleRole, HeaderAuthorRole, ProblemMarksRole});
         rebuildTableOfContents();
     }
 
@@ -516,13 +521,19 @@ namespace StructuraSystems::Client {
         }
         entry.Element->setLanguage(storedLanguage(normalized).toStdString());
         updateHeader(entry);
-        markEdited(row, {LanguageRole, HeaderTitleRole, HeaderAuthorRole});
+        invalidateProblemMarks(entry);
+        markEdited(row, {LanguageRole, HeaderTitleRole, HeaderAuthorRole, ProblemMarksRole});
         rebuildTableOfContents();
 
         // A card that is no code any more has no problems and no element tree: keep nothing of the last parse.
         if (losesCode)
             dropResultsOf(row);
         traceInstanceElements("setLanguage");
+    }
+
+    void DocumentModel::invalidateProblemMarks(Row &row) {
+        row.ProblemMarks.clear();
+        row.MarksStale = true;
     }
 
     void DocumentModel::dropResultsOf(int row) {
@@ -1028,6 +1039,8 @@ namespace StructuraSystems::Client {
                 emit dataChanged(changed, changed, {ElementCountRole});
             }
         }
+        for (auto &row : Rows)
+            row.MarksStale = false;   // the positions of the new problems belong to the current texts
         remergeOutline();   // from the trees just set; problemsChanged below covers the merge warnings
         remapProblems();    // rows and counts of all problems, after the merge
         emit problemsChanged();
@@ -1059,9 +1072,12 @@ namespace StructuraSystems::Client {
         ParserProblems = std::move(kept);
 
         QList<int> counts(int(Rows.size()), 0);
+        QList<QList<Problem>> perRow(int(Rows.size()));
         for (const auto &problem : std::as_const(ParserProblems)) {
-            if (problem.Row >= 0)
+            if (problem.Row >= 0) {
                 counts[problem.Row]++;
+                perRow[problem.Row].append(problem);
+            }
         }
         for (const auto &problem : std::as_const(MergeProblems)) {
             if (problem.Row >= 0)
@@ -1072,6 +1088,15 @@ namespace StructuraSystems::Client {
                 Rows[i].ProblemCount = counts[int(i)];
                 const auto changedIndex = index(int(i));
                 emit dataChanged(changedIndex, changedIndex, {ProblemCountRole});
+            }
+            const auto &rowProblems = perRow.at(qsizetype(i));
+            QVariantList marks;
+            if (!Rows[i].MarksStale && !rowProblems.isEmpty())
+                marks = computeProblemMarks(QString::fromStdString(Rows[i].Element->body()), rowProblems);
+            if (Rows[i].ProblemMarks != marks) {
+                Rows[i].ProblemMarks = std::move(marks);
+                const auto changedIndex = index(int(i));
+                emit dataChanged(changedIndex, changedIndex, {ProblemMarksRole});
             }
         }
         return changed;

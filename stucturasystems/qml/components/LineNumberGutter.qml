@@ -7,6 +7,8 @@ Item {
 
     /** The TextEdit or TextArea (same parent and y-origin as the gutter) to number. */
     required property Item target
+    /** Colours of single numbers (line index from 0 to colour), e.g. of lines with errors. */
+    property var lineColors: ({})
 
     readonly property var _lineStarts: {
         const text = target.text;
@@ -36,7 +38,7 @@ Item {
             horizontalAlignment: Text.AlignRight
             text: index + 1
             font: gutter.target.font
-            color: Theme.textOnSurfaceVariant
+            color: gutter.lineColors[index] ?? Theme.textOnSurfaceVariant
         }
     }
 }

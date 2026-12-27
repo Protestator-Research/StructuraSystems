@@ -130,7 +130,12 @@ namespace StructuraSystems::Client {
              * QVariantList of {name, row}: the packages of the card that an earlier card declares first (row = current row of that
              * card). Derived from the trees of the last parse like outline (see there): no tree, no entries.
              */
-            ContinuedPackagesRole
+            ContinuedPackagesRole,
+            /**
+             * QVariantList of {start, length, line, severity, message}: the places of the parser problems in the body (see
+             * computeProblemMarks). Empty after the body or the language changed, until the next parse result.
+             */
+            ProblemMarksRole
         };
         Q_ENUM(Roles)
 
@@ -345,6 +350,8 @@ namespace StructuraSystems::Client {
             QString HeaderTitle;
             QString HeaderAuthor;
             QVariantList ContinuedPackages;   ///< Role ContinuedPackagesRole, set by remergeOutline
+            QVariantList ProblemMarks;        ///< Role ProblemMarksRole, set by remapProblems
+            bool MarksStale = false;          ///< The positions of the problems belong to an older text of the card
         };
 
         void loadRows();
@@ -364,11 +371,13 @@ namespace StructuraSystems::Client {
         void markEdited(int row, const QList<int> &roles);
         [[nodiscard]] bool validRow(int row) const;
         /**
-         * Sets Problem::Row of the stored problems from their element id and the ProblemCount of the rows; drops the problems of
-         * cards that are gone. Call after the rows were changed.
+         * Sets Problem::Row of the stored problems from their element id, the ProblemCount and the problem marks of the rows;
+         * drops the problems of cards that are gone. Call after the rows were changed.
          * @return true if a problem was moved or dropped; the caller emits the signal that fits.
          */
         bool remapProblems();
+        /** Forgets the problem marks of a card whose text or language changed. */
+        static void invalidateProblemMarks(Row &row);
         /**
          * Merges the element trees the cards hold now (in card order, see DocumentMerge) and updates the outline, the continued
          * packages of the cards and the merge warnings (MergeProblems, with their rows and card numbers). Cheap plain-data work, call

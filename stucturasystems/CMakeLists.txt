@@ -134,6 +134,7 @@ qt_add_qml_module(StructuraSystems
             qml/components/ListItemBackground.qml
             qml/components/LibrarySettings.qml
             qml/components/LineNumberGutter.qml
+            qml/components/ProblemToolTip.qml
             qml/components/LanguageMenu.qml
             qml/components/NavigationRail.qml
             qml/components/NavRailItem.qml
@@ -206,6 +207,8 @@ qt_add_qml_module(StructuraSystems
             src/ViewModels/ElementTreeModel.h
             src/ViewModels/ProblemListModel.cpp
             src/ViewModels/ProblemListModel.h
+            src/ViewModels/ProblemMarks.cpp
+            src/ViewModels/ProblemMarks.h
             src/ViewModels/ProjectFilterModel.cpp
             src/ViewModels/ProjectFilterModel.h
             src/ViewModels/LibraryController.cpp
