@@ -1,0 +1,53 @@
+---
+title: Animals
+---
+classDiagram
+    note "From Duck till Zebra"
+    Animal <|-- Duck
+    note for Duck "can fly<br>can swim"
+    Animal <|-- Fish
+    Animal <|-- Zebra
+    Animal : +int age
+    Animal : +String gender
+    Animal : +isMammal()
+    class Duck {
+        +String beakColor
+        +swim()
+        +quack()
+    }
+    class Fish {
+        -int sizeInFeet
+        -canEat()
+    }
+    class BankAccount {
+        +String owner
+        +Bigdecimal balance
+        +deposit(amount) bool
+        +withdrawal(amount) int
+    }
+    class Shape {
+        <<interface>>
+        noOfVertices
+        draw()
+    }
+    class Color {
+        <<enumeration>>
+        RED
+        BLUE
+    }
+    namespace BaseShapes {
+        class Triangle
+        class Rectangle {
+            double width
+        }
+    }
+    Shape <|.. Triangle
+    Shape <|.. Rectangle
+    Customer "1" --> "*" Ticket
+    Student "1" --> "1..*" Course
+    Galaxy --> "many" Star : Contains
+    bar ()-- foo
+    classDef default fill:#f9f,stroke:#333,stroke-width:2px
+    class Zebra:::warm
+    classDef warm fill:#fa0
+    click Fish href "https://example.com" "A fish"

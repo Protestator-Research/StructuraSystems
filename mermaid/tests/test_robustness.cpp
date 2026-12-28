@@ -1,9 +1,12 @@
 // Hostile input: no crash, sane problem positions, bounded depth, roughly linear time.
 #include "Helpers.h"
+#include "mermaid/GraphDiagramLayout.h"
 
 #include <chrono>
+#include <cmath>
 #include <iterator>
 #include <random>
+#include <vector>
 
 using namespace Testing;
 
@@ -117,6 +120,155 @@ TEST(roughlyLinearTime) {
     CHECK(large < 30);
     // Quadratic handling of one long token would take far longer than this.
     CHECK(secondsFor("sequenceDiagram\n" + std::string(50000, 'a') + "->>B: x\n") < 20);
+}
+
+namespace {
+    /** Sizes without fonts. */
+    class FixedMeasurer : public TextMeasurer {
+    public:
+        TextSize measure(std::string_view text, TextRole) const override {
+            return {static_cast<double>(text.size()) * 7, 14};
+        }
+    };
+
+    /** Reads and lays out a text of any kind; the positions of the problems must make sense. */
+    void checkAny(const std::string &text) {
+        const AnyDiagram result = parseDiagram(text);
+        for (const Problem &p : result.Problems) {
+            CHECK(p.Line >= 1 && p.Column >= 0 && p.Length >= 0);
+            if (p.Message.find("cannot be read") != std::string::npos) {
+                Testing::fail(__FILE__, __LINE__, p.Message + " for: " + text);
+            }
+        }
+        const FixedMeasurer measurer;
+        if (const auto *classes = std::get_if<ClassDiagram>(&result.Model)) {
+            const ClassLayout layout = layoutClassDiagram(*classes, measurer);
+            CHECK(std::isfinite(layout.Width) && std::isfinite(layout.Height));
+        } else if (const auto *states = std::get_if<StateDiagram>(&result.Model)) {
+            const StateLayout layout = layoutStateDiagram(*states, measurer);
+            CHECK(std::isfinite(layout.Width) && std::isfinite(layout.Height));
+        } else if (const auto *flowchart = std::get_if<FlowDiagram>(&result.Model)) {
+            const FlowLayout layout = layoutFlowchart(*flowchart, measurer);
+            CHECK(std::isfinite(layout.Width) && std::isfinite(layout.Height));
+        }
+    }
+
+    double secondsForAny(const std::string &text) {
+        const auto start = std::chrono::steady_clock::now();
+        checkAny(text);
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    }
+
+    void randomFragmentsOf(const std::string &header, const std::vector<std::string> &parts, unsigned seed) {
+        std::mt19937 random(seed);
+        for (int i = 0; i < 1500; ++i) {
+            std::string text = header;
+            const auto length = random() % 60;
+            for (unsigned j = 0; j < length; ++j) text += parts[random() % parts.size()];
+            checkAny(text);
+        }
+    }
+}
+
+TEST(classRandomFragments) {
+    randomFragmentsOf("classDiagram\n",
+                      {"class ", "A", "B", " ", "\n", "{", "}", "<|--", "*..o", "()--", " : ", "+f() ", "~T~", "~", "\"1\"",
+                       "[", "]", "namespace ", "<<i>>", "note ", "for ", "style ", "classDef ", ":::", "`", "direction LR",
+                       "click ", "href ", "%%", "\xF0\x9F\x98\x80", "\r", "accDescr {", "---", "."}, 3);
+}
+
+TEST(stateRandomFragments) {
+    randomFragmentsOf("stateDiagram-v2\n",
+                      {"state ", "A", "B", " ", "\n", "{", "}", "-->", "[*]", " : ", "--", "as ", "\"", "<<fork>>",
+                       "[[join]]", "note ", "left of ", "right of ", "end note", "classDef ", "class ", ":::", ",", ";",
+                       "direction LR", "%%", "\xF0\x9F\x98\x80", "\r", "accDescr {", "hide empty description"}, 4);
+}
+
+TEST(randomBytesOfClassAndState) {
+    std::mt19937 random(5);
+    for (int i = 0; i < 600; ++i) {
+        std::string text = i % 2 ? "classDiagram\n" : "stateDiagram\n";
+        const auto length = random() % 120;
+        for (unsigned j = 0; j < length; ++j) text += static_cast<char>(random() % 256);
+        checkAny(text);
+    }
+}
+
+TEST(deeplyNestedStatesAndNamespaces) {
+    CHECK(secondsForAny("stateDiagram-v2\n" + repeated("state A {\n", 20000)) < 30);
+    CHECK(secondsForAny("classDiagram\n" + repeated("namespace N {\n", 20000)) < 30);
+    std::string nested = "stateDiagram-v2\n";
+    for (int i = 0; i < 80; ++i) nested += "state S" + std::to_string(i) + " {\n";
+    CHECK(secondsForAny(nested + "x --> y\n" + repeated("}\n", 80)) < 30);
+}
+
+TEST(hugeClassDiagram) {
+    std::string text = "classDiagram\n";
+    for (int i = 0; i < 5000; ++i) {
+        text += "C" + std::to_string(i % 1500) + " --> C" + std::to_string((i * 7 + 1) % 1500) + " : l\n";
+    }
+    CHECK(secondsForAny(text) < 60);
+}
+
+TEST(hugeStateDiagram) {
+    std::string text = "stateDiagram-v2\n";
+    for (int i = 0; i < 5000; ++i) {
+        text += "s" + std::to_string(i % 1500) + " --> s" + std::to_string((i * 11 + 1) % 1500) + "\n";
+    }
+    CHECK(secondsForAny(text) < 60);
+}
+
+TEST(longLinesOfClassAndState) {
+    CHECK(secondsForAny("classDiagram\nclass " + std::string(100000, 'a') + "\n") < 20);
+    CHECK(secondsForAny("classDiagram\nA : " + std::string(100000, '~') + "\n") < 20);
+    CHECK(secondsForAny("stateDiagram\nA --> B : " + std::string(100000, 'x') + "\n") < 20);
+    CHECK(secondsForAny("stateDiagram\n" + std::string(50000, '-') + "\n") < 20);
+}
+
+TEST(flowchartRandomFragments) {
+    randomFragmentsOf("flowchart TD\n",
+                      {"a", "b", "s", " ", " ", "\n", "-->", "---", "-.->", "==>", "~~~", "--", "==", "-.", "|", "[", "]",
+                       "(", ")", "{", "}", "[/", "/]", "\\]", ">", "(-", "-)", "[(", "((", "@{", "@", "e1@", "shape: ",
+                       "cyl", "view: collapsed", "label: ", "\"", "`", "&", ";", ":::", ",", "subgraph ", "end",
+                       "direction LR", "style ", "classDef ", "class ", "linkStyle ", "click ", "default", "0",
+                       "accDescr {", "%%", "\xF0\x9F\x98\x80", "\r", "o", "x", "<", "."}, 6);
+}
+
+TEST(randomBytesOfFlowcharts) {
+    std::mt19937 random(7);
+    for (int i = 0; i < 600; ++i) {
+        std::string text = "flowchart LR\n";
+        const auto length = random() % 120;
+        for (unsigned j = 0; j < length; ++j) text += static_cast<char>(random() % 256);
+        checkAny(text);
+    }
+}
+
+TEST(hugeFlowchart) {
+    std::string text = "flowchart TD\n";
+    for (int i = 0; i < 5000; ++i) {
+        text += "n" + std::to_string(i % 1500) + " -->|l| n" + std::to_string((i * 7 + 1) % 1500) + "\n";
+    }
+    CHECK(secondsForAny(text) < 60);
+}
+
+TEST(manySubgraphsAndLinksToThem) {
+    std::string text = "flowchart LR\n";
+    for (int i = 0; i < 400; ++i) text += "subgraph s" + std::to_string(i) + "\nn" + std::to_string(i) + "\nend\n";
+    for (int i = 0; i < 399; ++i) text += "s" + std::to_string(i) + " --> s" + std::to_string(i + 1) + "\n";
+    CHECK(secondsForAny(text) < 60);
+    CHECK(secondsForAny("flowchart\n" + repeated("subgraph a\n", 20000)) < 30);
+    CHECK(secondsForAny("flowchart\n" + repeated("end\n", 20000)) < 30);
+}
+
+TEST(longLinesOfFlowcharts) {
+    CHECK(secondsForAny("flowchart\n" + std::string(100000, 'a') + "\n") < 20);
+    CHECK(secondsForAny("flowchart\na" + std::string(50000, '-') + "\n") < 20);
+    CHECK(secondsForAny("flowchart\na[" + std::string(100000, 'x') + "]\n") < 20);
+    CHECK(secondsForAny("flowchart\na" + repeated("[\n", 20000)) < 30);
+    CHECK(secondsForAny("flowchart\na[" + repeated("\n", 50000) + "x]\n") < 30);
+    CHECK(secondsForAny("flowchart\na" + repeated(" --> a", 20000) + "\n") < 30);
+    CHECK(secondsForAny("flowchart\nsubgraph " + repeated("w ", 20000) + "\nend\n") < 30);
 }
 
 // An argument selects one case; CTest runs every case as its own entry (see CMakeLists.txt).

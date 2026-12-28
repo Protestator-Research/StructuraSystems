@@ -1,10 +1,11 @@
 /**
- * QML item that shows a Mermaid sequence diagram.
+ * QML item that shows a Mermaid sequence, class or state diagram or flowchart.
  */
 
-#ifndef STRUCTURASYSTEMS_MERMAID_SEQUENCEDIAGRAMITEM_H
-#define STRUCTURASYSTEMS_MERMAID_SEQUENCEDIAGRAMITEM_H
+#ifndef STRUCTURASYSTEMS_MERMAID_DIAGRAMITEM_H
+#define STRUCTURASYSTEMS_MERMAID_DIAGRAMITEM_H
 
+#include "mermaid/GraphDiagramLayout.h"
 #include "mermaid/Layout.h"
 #include "mermaid/qt/DiagramStyle.h"
 
@@ -13,17 +14,20 @@
 #include <qqmlregistration.h>
 
 #include <optional>
+#include <variant>
 
 namespace StructuraSystems::Mermaid {
     /**
-     * Shows the diagram of `source`. implicitWidth and implicitHeight are the natural size of the diagram; a smaller
-     * item scales it down (keeping the aspect ratio).
+     * Shows the diagram of `source`; its header says which kind it is. implicitWidth and implicitHeight are the natural
+     * size of the diagram (a huge one is scaled down to MaximumSide); a smaller item scales it down (keeping the aspect
+     * ratio).
      *
      * The colours are the defaults of the light or dark theme (`dark`). A colour that is set stays, whatever `dark`
      * is and in whatever order the properties are set; resetting it (in QML: assigning `undefined`) goes back to the
-     * theme default. Call registerQmlType() once before loading QML that uses `SequenceDiagram`.
+     * theme default. The text is read and laid out when `source` or `font` changes, not when a colour does.
+     * Call registerQmlType() once before loading QML that uses `MermaidDiagram`.
      */
-    class SequenceDiagramItem : public QQuickPaintedItem {
+    class DiagramItem : public QQuickPaintedItem {
         Q_OBJECT
         Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourceChanged)
         Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
@@ -41,9 +45,15 @@ namespace StructuraSystems::Mermaid {
         Q_PROPERTY(QVariantList problems READ problems NOTIFY sourceChanged)
 
     public:
-        explicit SequenceDiagramItem(QQuickItem *parent = nullptr);
+        /** Largest natural width and height; a texture of the GPU holds no more. */
+        static constexpr double MaximumSide = 8192;
 
-        /** Registers `SequenceDiagram` for `import StructuraSystems.Mermaid 1.0`. */
+        explicit DiagramItem(QQuickItem *parent = nullptr);
+
+        /**
+         * Registers `MermaidDiagram` for `import StructuraSystems.Mermaid 1.0`, and `SequenceDiagram` as its former
+         * name.
+         */
         static void registerQmlType();
 
         void paint(QPainter *painter) override;
@@ -60,12 +70,13 @@ namespace StructuraSystems::Mermaid {
         void setBackgroundColor(const QColor &color) { setColor(overrides.Background, color); }
         void resetBackgroundColor() { resetColor(overrides.Background); }
         QColor textColor() const { return style.MessageText; }
-        /** Colour of the message, participant, fragment and title texts. */
+        /** Colour of all texts but those of notes. */
         void setTextColor(const QColor &color) { setColor(overrides.Text, color); }
         void resetTextColor() { resetColor(overrides.Text); }
         QColor lineColor() const { return style.Line; }
         void setLineColor(const QColor &color) { setColor(overrides.Line, color); }
         void resetLineColor() { resetColor(overrides.Line); }
+        /** Fill of participants, classes and states. */
         QColor participantColor() const { return style.ParticipantFill; }
         void setParticipantColor(const QColor &color) { setColor(overrides.Participant, color); }
         void resetParticipantColor() { resetColor(overrides.Participant); }
@@ -78,7 +89,8 @@ namespace StructuraSystems::Mermaid {
 
         QVariantList problems() const { return found; }
 
-        const Layout &diagramLayout() const { return layout; }
+        /** The layout of a sequence diagram; empty for the other kinds. */
+        const Layout &diagramLayout() const;
 
     signals:
         void sourceChanged();
@@ -102,7 +114,12 @@ namespace StructuraSystems::Mermaid {
             std::optional<QColor> Note;
         };
 
+        using AnyModel = std::variant<std::monostate, Diagram, ClassDiagram, StateDiagram, FlowDiagram>;
+        using AnyGeometry = std::variant<std::monostate, Layout, ClassLayout, StateLayout, FlowLayout>;
+
         void relayout();
+        /** Natural size of the diagram. */
+        QSizeF naturalSize() const;
         /** Computes the style from the theme and the overrides and announces the colours that changed. */
         void restyle();
         void setColor(std::optional<QColor> &target, const QColor &color);
@@ -112,10 +129,10 @@ namespace StructuraSystems::Mermaid {
         bool isDark = false;
         Overrides overrides;
         DiagramStyle style = DiagramStyle::light();  ///< Effective: theme, overrides and font.
-        Diagram diagram;
-        Layout layout;
+        AnyModel model;
+        AnyGeometry geometry;
         QVariantList found;
     };
 }
 
-#endif //STRUCTURASYSTEMS_MERMAID_SEQUENCEDIAGRAMITEM_H
+#endif //STRUCTURASYSTEMS_MERMAID_DIAGRAMITEM_H

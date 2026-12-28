@@ -18,23 +18,27 @@ namespace StructuraSystems::Client {
     struct MermaidInfo {
         enum class Kind {
             Empty,      ///< Nothing but white space
-            Sequence,   ///< A sequence diagram, or a text that should be one (see Problems)
+            Sequence,   ///< A sequence diagram, or a text of no known kind, read as one (see Problems)
+            Class,      ///< A class diagram
+            State,      ///< A state diagram
+            Flowchart,  ///< A flowchart (`flowchart`, `graph`)
             Other       ///< Another kind of Mermaid diagram, which is not drawn yet
         };
 
         Kind Type = Kind::Empty;
         bool HasErrors = false;
-        bool HasParticipants = false;   ///< There is something to draw
+        bool HasDiagram = false;        ///< There is something to draw
         QString Title;                  ///< accTitle, else the title of the diagram
         QString Description;            ///< accDescr
         /**
-         * Errors (severity 3) and warnings (severity 2), only set for Kind::Sequence. Line (from 1) and column (code points
+         * Errors (severity 3) and warnings (severity 2) of the diagrams that are drawn. Line (from 1) and column (code points
          * from 0) refer to the body as computeProblemMarks reads it: lines end at '\n'. Row, ElementId and DocumentTitle are
          * not set.
          */
         QList<Problem> Problems;
 
-        /** For QML: {kind: "empty" | "sequence" | "other", errors, diagram, title, description}. */
+        /** For QML: {kind: "empty" | "sequence" | "class" | "state" | "flowchart" | "other",
+         *  errors, diagram, title, description}. */
         [[nodiscard]] QVariantMap toMap() const;
     };
 

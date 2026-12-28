@@ -36,3 +36,8 @@
 build/**
 cmake-build-debug/**
 CMakePresets.json
+
+# Written by the ANTLR plugin of the IDE; the real parser is in mermaid/generated
+mermaid/grammar/gen/
+mermaid/grammar/*.tokens
+mermaid/grammar/*.interp

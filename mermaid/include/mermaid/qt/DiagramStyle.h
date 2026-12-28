@@ -1,5 +1,5 @@
 /**
- * Colours and fonts of a painted sequence diagram.
+ * Colours and fonts of a painted diagram.
  */
 
 #ifndef STRUCTURASYSTEMS_MERMAID_DIAGRAMSTYLE_H

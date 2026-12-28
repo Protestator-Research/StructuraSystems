@@ -225,10 +225,10 @@ private slots:
         QTest::addColumn<QString>("kind");
         QTest::newRow("empty") << "" << "empty";
         QTest::newRow("blank") << " \n\t\n" << "empty";
-        QTest::newRow("flowchart") << "flowchart LR\n  A-->B\n" << "other";
-        QTest::newRow("graph") << "%% c\ngraph TD;\n  A-->B;\n" << "other";
-        for (const char *type : {"classDiagram", "stateDiagram-v2", "erDiagram", "gantt", "pie", "journey", "gitGraph",
-                                 "mindmap", "timeline", "quadrantChart", "requirementDiagram", "C4Context"})
+        QTest::newRow("swimlane") << "swimlane-beta\n  A-->B\n" << "other";
+        QTest::newRow("sankey") << "%% c\nsankey-beta\n  a,b,1\n" << "other";
+        for (const char *type : {"erDiagram", "gantt", "pie", "journey", "gitGraph", "mindmap", "timeline",
+                                 "quadrantChart", "requirementDiagram", "C4Context", "xychart-beta", "block-beta"})
             QTest::newRow(type) << QString::fromLatin1(type) + "\n  x\n" << "other";
     }
 
@@ -258,6 +258,72 @@ private slots:
         document.setBody(0, QStringLiteral("sequenceDiagramm\n  A->>B: x\n"));
         info = role(document, 0, DocumentModel::MermaidRole).toMap();
         QCOMPARE(info.value("errors").toBool(), true);
+    }
+
+    // A pipeline with a database, umlauts and `+` in a label: read and drawn without any problem.
+    void flowchartWithDatabaseAndLabels() {
+        const auto body = QStringLiteral(
+                "flowchart LR\n"
+                "    C[MQTT-Clients] --> B[Rust: Broker und Hub]\n"
+                "    B -->|update_variable + Ankunftszeit| M[C++: Modell]\n"
+                "    M -->|Änderungssatz| Q[C++: Warteschlange]\n"
+                "    Q --> W[C++: Schreiber-Thread]\n"
+                "    W --> DB[(PostgreSQL)]\n"
+                "    DB --> R[Rust: REST-API, nur lesend]\n");
+        DocumentModel document(project(), nullptr, Elements{textual("mermaid", body.toStdString())});
+        const auto info = role(document, 0, DocumentModel::MermaidRole).toMap();
+        QCOMPARE(info.value("kind").toString(), QStringLiteral("flowchart"));
+        QCOMPARE(info.value("errors").toBool(), false);
+        QCOMPARE(info.value("diagram").toBool(), true);
+        QVERIFY(document.problems().isEmpty());
+        QVERIFY(role(document, 0, DocumentModel::ProblemMarksRole).toList().isEmpty());
+    }
+
+    void classAndStateDiagrams_data() {
+        QTest::addColumn<QString>("body");
+        QTest::addColumn<QString>("kind");
+        QTest::addColumn<QString>("broken");
+        QTest::newRow("class") << "classDiagram\n  accTitle: Zoo\n  Animal <|-- Duck\n" << "class"
+                               << "classDiagram\n  Animal <|-- Duck\n  class Fish {\n";
+        QTest::newRow("class v2") << "classDiagram-v2\n  accTitle: Zoo\n  class Duck\n" << "class"
+                                  << "classDiagram-v2\n  class Duck\n  <|--\n";
+        QTest::newRow("state") << "stateDiagram\n  accTitle: Zoo\n  [*] --> Idle\n" << "state"
+                               << "stateDiagram\n  [*] --> Idle\n  state Busy {\n";
+        QTest::newRow("state v2") << "stateDiagram-v2\n  accTitle: Zoo\n  Idle --> Busy\n" << "state"
+                                  << "stateDiagram-v2\n  Idle --> Busy\n  -->\n";
+        QTest::newRow("flowchart") << "flowchart LR\n  accTitle: Zoo\n  A-->B\n" << "flowchart"
+                                   << "flowchart LR\n  A-->B\n  C[open\n";
+        QTest::newRow("graph") << "graph TD;\n  accTitle: Zoo\n  A-->B;\n" << "flowchart"
+                               << "graph TD;\n  A-->B;\n  -->\n";
+    }
+
+    void classAndStateDiagrams() {
+        QFETCH(QString, body);
+        QFETCH(QString, kind);
+        QFETCH(QString, broken);
+        DocumentModel document(project(), nullptr, Elements{textual("mermaid", body.toStdString())});
+        auto info = role(document, 0, DocumentModel::MermaidRole).toMap();
+        QCOMPARE(info.value("kind").toString(), kind);
+        QCOMPARE(info.value("errors").toBool(), false);
+        QCOMPARE(info.value("diagram").toBool(), true);
+        QCOMPARE(info.value("title").toString(), QStringLiteral("Zoo"));
+        QVERIFY(document.problems().isEmpty());
+
+        // Errors are listed and marked without a parser run, what can be read is still drawn.
+        document.setBody(0, broken);
+        info = role(document, 0, DocumentModel::MermaidRole).toMap();
+        QCOMPARE(info.value("kind").toString(), kind);
+        QCOMPARE(info.value("errors").toBool(), true);
+        QCOMPARE(info.value("diagram").toBool(), true);
+        QVERIFY(!document.problems().isEmpty());
+        QCOMPARE(document.problems().first().Row, 0);
+        QCOMPARE(document.problems().first().Severity, 3);
+        QVERIFY(document.problems().first().Line >= 3);
+        QVERIFY(role(document, 0, DocumentModel::ProblemCountRole).toInt() > 0);
+        QVERIFY(!role(document, 0, DocumentModel::ProblemMarksRole).toList().isEmpty());
+
+        document.setBody(0, body);
+        QVERIFY(document.problems().isEmpty());
     }
 };
 

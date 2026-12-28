@@ -6,6 +6,7 @@
 #define STRUCTURASYSTEMS_MERMAID_LAYOUT_H
 
 #include "mermaid/Diagram.h"
+#include "mermaid/Geometry.h"
 #include "mermaid/TextMeasurer.h"
 
 #include <string>
@@ -23,23 +24,6 @@ namespace StructuraSystems::Mermaid {
         double ActivationWidth = 10;
         double WrapWidth = 200;          ///< Line width of texts with `wrap:`.
         bool MirrorParticipants = true;  ///< Repeat the participants at the bottom.
-    };
-
-    struct Point {
-        double X = 0;
-        double Y = 0;
-    };
-
-    struct Rect {
-        double X = 0;
-        double Y = 0;
-        double Width = 0;
-        double Height = 0;
-
-        double right() const { return X + Width; }
-        double bottom() const { return Y + Height; }
-        double centerX() const { return X + Width / 2; }
-        double centerY() const { return Y + Height / 2; }
     };
 
     /** Lines of one text, each horizontally centred in Bounds and LineHeight high. */

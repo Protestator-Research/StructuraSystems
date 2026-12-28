@@ -11,7 +11,7 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QUrl>
-#include <mermaid/qt/SequenceDiagramItem.h>
+#include <mermaid/qt/DiagramItem.h>
 
 #include "Models/SettingsMigration.h"
 
@@ -71,7 +71,7 @@ int main(int argc, char *argv[]) {
     QQuickStyle::setStyle("Material");
 
     // "import StructuraSystems.Mermaid": the diagrams of the Mermaid cards.
-    StructuraSystems::Mermaid::SequenceDiagramItem::registerQmlType();
+    StructuraSystems::Mermaid::DiagramItem::registerQmlType();
 
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed,

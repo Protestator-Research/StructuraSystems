@@ -1,5 +1,6 @@
 // Painting to images (QT_QPA_PLATFORM=offscreen).
 #include "Helpers.h"
+#include "mermaid/qt/GraphDiagramPainter.h"
 #include "mermaid/qt/QtTextMeasurer.h"
 #include "mermaid/qt/SequencePainter.h"
 
@@ -111,6 +112,81 @@ TEST(textsFitWithRealFonts) {
         CHECK(m.Text.Bounds.X >= std::min(m.Start.X, m.End.X) - 0.01);
         CHECK(m.Text.Bounds.right() <= std::max(m.Start.X, m.End.X) + 0.01);
     }
+}
+
+namespace {
+    template <class AnyLayout>
+    QImage renderGraph(const AnyLayout &layout, const DiagramStyle &style) {
+        QImage image(static_cast<int>(std::ceil(layout.Width)) + 20, static_cast<int>(std::ceil(layout.Height)) + 20,
+                     QImage::Format_ARGB32);
+        image.fill(QColor(255, 0, 255));
+        QPainter painter(&image);
+        GraphDiagramPainter::paint(painter, layout, style);
+        return image;
+    }
+}
+
+TEST(classAndStateSamplesRender) {
+    for (const DiagramStyle &style : {DiagramStyle::light(), DiagramStyle::dark()}) {
+        const QtTextMeasurer measurer(style.Font);
+        for (const char *name : {"classes.mmd", "states.mmd"}) {
+            const QByteArray text = sample(name);
+            const AnyDiagram result =
+                    parseDiagram(std::string_view(text.constData(), static_cast<std::size_t>(text.size())));
+            CHECK(result.Problems.empty());
+            QImage image;
+            if (const auto *classes = std::get_if<ClassDiagram>(&result.Model)) {
+                image = renderGraph(layoutClassDiagram(*classes, measurer), style);
+            } else if (const auto *states = std::get_if<StateDiagram>(&result.Model)) {
+                image = renderGraph(layoutStateDiagram(*states, measurer), style);
+            }
+            CHECK(!image.isNull());
+            if (image.isNull()) continue;
+            CHECK(image.pixelColor(1, 1) == style.Background);
+            // Nothing is painted outside the size of the layout.
+            CHECK(image.pixelColor(image.width() - 1, image.height() - 1) == QColor(255, 0, 255));
+            CHECK(countColor(image, style.Line) > 50);
+            CHECK(countColor(image, style.NoteFill) > 100);
+        }
+    }
+}
+
+TEST(flowchartsRenderWithShapesAndLinks) {
+    const char *text = "flowchart LR\n a[(db)] ==> b{choice} -.-> c((round))\n c --x d --o e\n subgraph s\n  f\n end\n"
+                       " e -->|label| s\n style a fill:#c8f0c8\n";
+    for (const DiagramStyle &style : {DiagramStyle::light(), DiagramStyle::dark()}) {
+        const QtTextMeasurer measurer(style.Font);
+        const FlowParseResult result = parseFlowchart(text);
+        CHECK(result.Problems.empty());
+        const FlowLayout layout = layoutFlowchart(result.Diagram, measurer);
+        const QImage image = renderGraph(layout, style);
+        CHECK(image.pixelColor(1, 1) == style.Background);
+        CHECK(image.pixelColor(image.width() - 1, image.height() - 1) == QColor(255, 0, 255));
+        CHECK(countColor(image, style.Line) > 100);
+        CHECK(countColor(image, style.ParticipantFill) > 500);
+    }
+    const DiagramStyle light = DiagramStyle::light();
+    const QtTextMeasurer measurer(light.Font);
+    const QImage image = renderGraph(layoutFlowchart(parseFlowchart(text).Diagram, measurer), light);
+    CHECK(countColor(image, QColor(200, 240, 200)) > 500);
+    // An invisible link is not painted.
+    const QImage visible = renderGraph(layoutFlowchart(parseFlowchart("graph LR\n a --- b\n").Diagram, measurer), light);
+    const QImage unseen = renderGraph(layoutFlowchart(parseFlowchart("graph LR\n a ~~~ b\n").Diagram, measurer), light);
+    CHECK(visible.size() == unseen.size());
+    // The thin line is anti-aliased: compare what is not background.
+    CHECK(countColor(visible, light.Background) < countColor(unseen, light.Background));
+}
+
+TEST(classColorsFromTheTextAreValidated) {
+    const DiagramStyle style = DiagramStyle::light();
+    const QtTextMeasurer measurer(style.Font);
+    const auto paintClass = [&](const std::string &declaration) {
+        return renderGraph(layoutClassDiagram(
+                parseClassDiagram("classDiagram\nclass A\nstyle A " + declaration + "\n").Diagram, measurer), style);
+    };
+    CHECK(countColor(paintClass("fill:#c8f0c8"), QColor(200, 240, 200)) > 500);
+    CHECK_EQ(countColor(paintClass("fill:url(evil)"), QColor(200, 240, 200)), 0);
+    CHECK(countColor(paintClass("fill:url(evil)"), style.ParticipantFill) > 500);
 }
 
 int main(int argc, char **argv) {

@@ -1,0 +1,47 @@
+---
+title: Simple sample
+---
+stateDiagram-v2
+    state if_state <<choice>>
+    state fork_state <<fork>>
+    state join_state <<join>>
+    [*] --> Still
+    Still --> [*]
+    Still --> Moving
+    Moving --> Still
+    Moving --> Crash
+    Crash --> [*]
+    Still --> if_state
+    if_state --> Rejected : if n < 0
+    if_state --> fork_state : if n >= 0
+    fork_state --> State2
+    fork_state --> State3
+    State2 --> join_state
+    State3 --> join_state
+    state Active {
+        direction LR
+        [*] --> NumLockOff
+        NumLockOff --> NumLockOn : EvNumLockPressed
+        NumLockOn --> NumLockOff : EvNumLockPressed
+        --
+        [*] --> CapsLockOff
+        CapsLockOff --> CapsLockOn : EvCapsLockPressed
+    }
+    state First {
+        state Second {
+            [*] --> second
+            second --> second : again
+        }
+    }
+    join_state --> Active
+    Active --> First
+    state "A long description of a state" as s2
+    s2 : with a second line
+    Rejected --> s2
+    note right of Still
+        Waiting.
+        Two lines.
+    end note
+    note left of Moving : moving
+    classDef badBadEvent fill:#f00,color:white,font-weight:bold
+    class Crash badBadEvent

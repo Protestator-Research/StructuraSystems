@@ -1,6 +1,6 @@
 // The QML item.
 #include "Helpers.h"
-#include "mermaid/qt/SequenceDiagramItem.h"
+#include "mermaid/qt/DiagramItem.h"
 
 #include <QGuiApplication>
 #include <QImage>
@@ -14,7 +14,7 @@
 using namespace Testing;
 
 namespace {
-    QImage paint(SequenceDiagramItem &item, int width, int height) {
+    QImage paint(DiagramItem &item, int width, int height) {
         QImage image(width, height, QImage::Format_ARGB32);
         image.fill(Qt::transparent);
         QPainter painter(&image);
@@ -24,9 +24,9 @@ namespace {
 }
 
 TEST(sourceSetsSizeAndProblems) {
-    SequenceDiagramItem item;
+    DiagramItem item;
     int changes = 0;
-    QObject::connect(&item, &SequenceDiagramItem::sourceChanged, &item, [&]() { ++changes; });
+    QObject::connect(&item, &DiagramItem::sourceChanged, &item, [&]() { ++changes; });
     CHECK_EQ(item.implicitWidth(), 0.0);
     item.setSource("sequenceDiagram\nA->>B: hi\ndeactivate A\n");
     CHECK_EQ(changes, 1);
@@ -45,7 +45,7 @@ TEST(sourceSetsSizeAndProblems) {
 }
 
 TEST(styleProperties) {
-    SequenceDiagramItem item;
+    DiagramItem item;
     item.setSource("sequenceDiagram\nA->>B: hi\n");
     const int width = static_cast<int>(item.implicitWidth());
     const int height = static_cast<int>(item.implicitHeight());
@@ -64,7 +64,7 @@ TEST(styleProperties) {
 }
 
 TEST(smallItemScalesDown) {
-    SequenceDiagramItem item;
+    DiagramItem item;
     item.setSource("sequenceDiagram\nA->>B: hi\n");
     const int half = static_cast<int>(item.implicitWidth() / 2);
     item.setWidth(half);
@@ -75,7 +75,7 @@ TEST(smallItemScalesDown) {
 }
 
 TEST(usableFromQml) {
-    SequenceDiagramItem::registerQmlType();
+    DiagramItem::registerQmlType();
     QQmlEngine engine;
     QQmlComponent component(&engine);
     component.setData("import StructuraSystems.Mermaid 1.0\n"
@@ -110,7 +110,7 @@ namespace {
 
     /** Creates a SequenceDiagram with the given members; the source comes last. */
     std::unique_ptr<QObject> create(QQmlEngine &engine, const QString &members) {
-        SequenceDiagramItem::registerQmlType();
+        DiagramItem::registerQmlType();
         QQmlComponent component(&engine);
         component.setData(QString("import StructuraSystems.Mermaid 1.0\nSequenceDiagram {\n%1\n"
                                   "source: \"sequenceDiagram\\nA->>B: x\"\n}\n").arg(members).toUtf8(), QUrl());
@@ -185,7 +185,7 @@ TEST(fixedColorsStayInBothOrders) {
 
 TEST(resetGoesBackToTheTheme) {
     for (const ColorProperty &property : ColorProperties) {
-        SequenceDiagramItem item;
+        DiagramItem item;
         const int index = item.metaObject()->indexOfProperty(property.Name);
         const QMetaProperty meta = item.metaObject()->property(index);
         CHECK(meta.isResettable() && meta.hasNotifySignal());
@@ -202,8 +202,60 @@ TEST(resetGoesBackToTheTheme) {
     }
 }
 
+TEST(classAndStateDiagrams) {
+    for (const char *source : {"classDiagram\nA <|-- B : extends\nA : +run() int\n",
+                               "stateDiagram-v2\n[*] --> Idle\nstate Busy { [*] --> Working }\nIdle --> Busy : go\n"}) {
+        DiagramItem item;
+        item.setSource(source);
+        CHECK(item.problems().isEmpty());
+        CHECK(item.implicitWidth() > 50);
+        CHECK(item.implicitHeight() > 50);
+        const int width = static_cast<int>(item.implicitWidth());
+        const int height = static_cast<int>(item.implicitHeight());
+        CHECK(paint(item, width, height).pixelColor(1, 1) == DiagramStyle::light().Background);
+        item.setDark(true);
+        CHECK(paint(item, width, height).pixelColor(1, 1) == DiagramStyle::dark().Background);
+        CHECK_EQ(item.implicitWidth(), static_cast<double>(item.implicitWidth()));
+        QFont font = item.font();
+        font.setPointSizeF(30);
+        item.setFont(font);
+        CHECK(item.implicitHeight() > height);
+    }
+}
+
+TEST(changingTheSourceChangesTheKind) {
+    DiagramItem item;
+    item.setSource("classDiagram\nclass A\n");
+    const double classWidth = item.implicitWidth();
+    CHECK(classWidth > 0);
+    CHECK(item.diagramLayout().Participants.empty());
+    item.setSource("sequenceDiagram\nA->>B: hi\n");
+    CHECK_EQ(item.diagramLayout().Participants.size(), 2u);
+    item.setSource("flowchart LR\nA --> B\n");
+    CHECK(item.implicitWidth() > item.implicitHeight());
+    CHECK(item.problems().isEmpty());
+    CHECK(item.diagramLayout().Participants.empty());
+    paint(item, 100, 50);
+    item.setSource("flowchart LR\nA[open --> B\n");
+    CHECK_EQ(item.problems().size(), 1);
+    item.setSource("gantt\ntitle x\n");
+    CHECK_EQ(item.implicitWidth(), 0.0);
+    CHECK(item.problems().isEmpty());
+    paint(item, 10, 10);
+}
+
+TEST(hugeDiagramsAreLimited) {
+    std::string source = "classDiagram\n";
+    for (int i = 0; i < 300; ++i) source += "C" + std::to_string(i) + " <|-- C" + std::to_string(i + 1) + "\n";
+    DiagramItem item;
+    item.setSource(QString::fromStdString(source));
+    CHECK(item.implicitHeight() <= DiagramItem::MaximumSide + 0.5);
+    CHECK(item.implicitWidth() <= DiagramItem::MaximumSide + 0.5);
+    CHECK(item.implicitHeight() > 1000);
+}
+
 TEST(resetColorsArePainted) {
-    SequenceDiagramItem item;
+    DiagramItem item;
     item.setSource("sequenceDiagram\nA->>B: hi\n");
     const int width = static_cast<int>(item.implicitWidth());
     const int height = static_cast<int>(item.implicitHeight());

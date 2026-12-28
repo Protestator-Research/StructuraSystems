@@ -724,9 +724,24 @@ Pane {
         ColumnLayout {
             id: mermaidView
 
-            readonly property bool drawable: card.mermaidInfo.kind === "sequence" && card.mermaidInfo.diagram === true
+            readonly property bool drawable: card.mermaidInfo.diagram === true
                                              && (card.mermaidInfo.errors === true || card.searchRanges.length === 0)
             readonly property bool sourceShown: !drawable || card.mermaidInfo.errors === true
+
+            /** Text of the diagram for screen readers: its kind and, if it has one, its title. */
+            readonly property string accessibleName: {
+                const title = card.mermaidInfo.title ?? "";
+                switch (card.mermaidInfo.kind) {
+                case "class":
+                    return title ? qsTr("Class diagram: %1").arg(title) : qsTr("Class diagram");
+                case "state":
+                    return title ? qsTr("State diagram: %1").arg(title) : qsTr("State diagram");
+                case "flowchart":
+                    return title ? qsTr("Flowchart: %1").arg(title) : qsTr("Flowchart");
+                default:
+                    return title ? qsTr("Sequence diagram: %1").arg(title) : qsTr("Sequence diagram");
+                }
+            }
 
             spacing: Theme.spacingS
 
@@ -747,16 +762,32 @@ Pane {
             }
 
             // Takes the width of the card and gets its height from the scale of the diagram, never the other way round.
-            Item {
+            // Wide diagrams are made smaller only as long as their text stays readable, the rest is scrolled sideways.
+            Flickable {
                 id: diagramArea
 
-                readonly property real factor: width > 0 && diagram.implicitWidth > width ? width / diagram.implicitWidth : 1
+                readonly property real smallestFactor: 0.8
+                readonly property real factor: width > 0 && diagram.implicitWidth > width
+                                               ? Math.max(smallestFactor, width / diagram.implicitWidth) : 1
+                readonly property bool scrollable: diagram.width > width
 
                 Layout.fillWidth: true
                 visible: mermaidView.drawable
-                implicitHeight: Math.ceil(diagram.implicitHeight * factor)
+                implicitHeight: diagram.height + (scrollable ? sideBar.implicitHeight + Theme.spacingS : 0)
+                contentWidth: Math.max(width, diagram.width)
+                contentHeight: height
+                clip: scrollable
+                interactive: scrollable
+                flickableDirection: Flickable.HorizontalFlick
+                boundsBehavior: Flickable.StopAtBounds
 
-                SequenceDiagram {
+                ScrollBar.horizontal: ScrollBar {
+                    id: sideBar
+
+                    policy: diagramArea.scrollable ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                }
+
+                MermaidDiagram {
                     id: diagram
 
                     x: Math.max(0, Math.round((diagramArea.width - width) / 2))
@@ -773,8 +804,7 @@ Pane {
                     noteColor: Theme.warningContainer
 
                     Accessible.role: Accessible.Graphic
-                    Accessible.name: card.mermaidInfo.title ? qsTr("Sequence diagram: %1").arg(card.mermaidInfo.title)
-                                                            : qsTr("Sequence diagram")
+                    Accessible.name: mermaidView.accessibleName
                     Accessible.description: card.mermaidInfo.description ?? ""
 
                     TapHandler {

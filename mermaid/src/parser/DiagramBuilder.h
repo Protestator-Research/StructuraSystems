@@ -7,6 +7,8 @@
 
 #include "mermaid/Parser.h"
 
+#include "ParserSupport.h"
+
 #include "MermaidSequenceParser.h"
 
 #include <cstdint>
@@ -37,20 +39,12 @@ namespace StructuraSystems::Mermaid {
         void report(Severity level, const antlr4::Token *token, const std::string &message);
 
     private:
-        /** Place of a statement, kept for problems that are only known later. */
-        struct Place {
-            int Line = 1;
-            int Column = 0;
-            int Length = 0;
-        };
-
         struct OpenBlock {
             bool IsBox = false;
             BlockKind Kind = BlockKind::Loop;
             Place Start;
         };
 
-        static Place placeOf(const antlr4::Token *token);
         void report(Severity level, const Place &place, const std::string &message);
 
         void statement(MermaidSequenceParser::ItemContext *item);

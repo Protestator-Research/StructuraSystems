@@ -1,51 +1,28 @@
 #include "mermaid/qt/SequencePainter.h"
 
-#include "mermaid/Color.h"
+#include "PaintSupport.h"
 #include "mermaid/qt/QtTextMeasurer.h"
 
 #include <QPainter>
 #include <QPainterPath>
-
-#include <cmath>
 
 namespace StructuraSystems::Mermaid {
     namespace {
         constexpr double HeadLength = 10;
         constexpr double HeadWidth = 5;
 
-        QRectF toQt(const Rect &rect) { return {rect.X, rect.Y, rect.Width, rect.Height}; }
+        using Painting::blend;
+        using Painting::pen;
+        using Painting::readableFill;
+        using Painting::toQt;
 
         QColor colorOr(const std::string &css, const QColor &fallback) {
-            const auto color = parseCssColor(css);
-            return color ? QColor(color->Red, color->Green, color->Blue, color->Alpha) : fallback;
+            return Painting::cssColor(css).value_or(fallback);
         }
 
-        double luminance(const QColor &color) {
-            return 0.299 * color.redF() + 0.587 * color.greenF() + 0.114 * color.blueF();
-        }
-
-        /** The opaque colour seen when `over` lies on the opaque colour `under`. */
-        QColor blend(const QColor &over, const QColor &under) {
-            const double alpha = over.alphaF();
-            const auto mix = [&](double a, double b) { return static_cast<float>(a * alpha + b * (1 - alpha)); };
-            return QColor::fromRgbF(mix(over.redF(), under.redF()), mix(over.greenF(), under.greenF()),
-                                    mix(over.blueF(), under.blueF()));
-        }
-
-        /**
-         * A colour of the diagram text as fill. It is made more transparent until the text colour of the theme can be
-         * read on it (a light `box` in the dark theme becomes a tint).
-         */
-        QColor readableFill(QColor fill, const QColor &background, const QColor &text) {
-            for (int i = 0; i < 12 && std::abs(luminance(blend(fill, background)) - luminance(text)) < 0.65; ++i) {
-                fill.setAlphaF(fill.alphaF() * 0.75F);
-            }
-            return fill;
-        }
-
-        class Painting {
+        class SequencePainting {
         public:
-            Painting(QPainter &painter, const Layout &layout, const DiagramStyle &style)
+            SequencePainting(QPainter &painter, const Layout &layout, const DiagramStyle &style)
                     : painter(painter), layout(layout), style(style) {}
 
             void run() {
@@ -66,25 +43,8 @@ namespace StructuraSystems::Mermaid {
             }
 
         private:
-            QPen pen(const QColor &color, double width = 1.2, Qt::PenStyle line = Qt::SolidLine) const {
-                QPen result(color, width, line);
-                result.setCapStyle(Qt::FlatCap);
-                result.setJoinStyle(Qt::MiterJoin);
-                if (line == Qt::DashLine) result.setDashPattern({5, 3});
-                return result;
-            }
-
             void text(const TextBlock &block, const QColor &color) {
-                if (block.Lines.empty()) return;
-                painter.setFont(fontForRole(style.Font, block.Role));
-                painter.setPen(color);
-                double y = block.Bounds.Y;
-                for (const std::string &line : block.Lines) {
-                    painter.drawText(QRectF(block.Bounds.X - 2, y, block.Bounds.Width + 4, block.LineHeight),
-                                     Qt::AlignCenter | Qt::TextDontClip | Qt::TextSingleLine,
-                                     QString::fromStdString(line));
-                    y += block.LineHeight;
-                }
+                Painting::drawText(painter, style.Font, block, color);
             }
 
             void boxes() {
@@ -357,6 +317,6 @@ namespace StructuraSystems::Mermaid {
     }
 
     void SequencePainter::paint(QPainter &painter, const Layout &layout, const DiagramStyle &style) {
-        Painting(painter, layout, style).run();
+        SequencePainting(painter, layout, style).run();
     }
 }

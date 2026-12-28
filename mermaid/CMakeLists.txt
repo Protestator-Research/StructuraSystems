@@ -1,4 +1,4 @@
-# Mermaid sequence diagrams: parser, layout and Qt painting.
+# Mermaid sequence, class and state diagrams and flowcharts: parser, layout and Qt painting.
 # Usable as own project (cmake -S mermaid) and through add_subdirectory(mermaid).
 cmake_minimum_required(VERSION 3.21)
 
@@ -45,17 +45,34 @@ endif()
 
 set(MERMAID_GENERATED_SOURCES
         generated/MermaidSequenceLexer.cpp
-        generated/MermaidSequenceParser.cpp)
+        generated/MermaidSequenceParser.cpp
+        generated/MermaidClassLexer.cpp
+        generated/MermaidClassParser.cpp
+        generated/MermaidStateLexer.cpp
+        generated/MermaidStateParser.cpp
+        generated/MermaidFlowchartLexer.cpp
+        generated/MermaidFlowchartParser.cpp)
 
 add_library(mermaid-core STATIC
         ${MERMAID_GENERATED_SOURCES}
         src/model/Color.cpp
+        src/parser/ClassParser.cpp
         src/parser/DiagramBuilder.cpp
+        src/parser/FlowParser.cpp
         src/parser/MermaidLexerBase.cpp
         src/parser/Parser.cpp
+        src/parser/ParserSupport.cpp
         src/parser/Preprocessor.cpp
+        src/parser/StateParser.cpp
         src/parser/Text.cpp
-        src/layout/SequenceLayout.cpp)
+        src/layout/ClassLayout.cpp
+        src/layout/DiagramLayoutSupport.cpp
+        src/layout/FlowLayout.cpp
+        src/layout/FlowShapes.cpp
+        src/layout/GraphLayout.cpp
+        src/layout/SequenceLayout.cpp
+        src/layout/StateLayout.cpp
+        src/layout/TextBlocks.cpp)
 add_library(StructuraMermaid::Core ALIAS mermaid-core)
 mermaid_target_defaults(mermaid-core)
 target_compile_features(mermaid-core PUBLIC cxx_std_20)
@@ -92,11 +109,14 @@ if(MERMAID_BUILD_QT)
             include/mermaid/qt/DiagramStyle.h
             include/mermaid/qt/QtTextMeasurer.h
             include/mermaid/qt/SequencePainter.h
-            include/mermaid/qt/SequenceDiagramItem.h
+            include/mermaid/qt/GraphDiagramPainter.h
+            include/mermaid/qt/DiagramItem.h
             src/qt/DiagramStyle.cpp
             src/qt/QtTextMeasurer.cpp
+            src/qt/PaintSupport.cpp
             src/qt/SequencePainter.cpp
-            src/qt/SequenceDiagramItem.cpp)
+            src/qt/GraphDiagramPainter.cpp
+            src/qt/DiagramItem.cpp)
     add_library(StructuraMermaid::Qt ALIAS mermaid-qt)
     mermaid_target_defaults(mermaid-qt)
     set_target_properties(mermaid-qt PROPERTIES AUTOMOC ON)

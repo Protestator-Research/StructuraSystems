@@ -124,23 +124,8 @@ namespace StructuraSystems::Mermaid {
         }
     }
 
-    DiagramBuilder::Place DiagramBuilder::placeOf(const antlr4::Token *token) {
-        Place place;
-        place.Line = static_cast<int>(token->getLine());
-        place.Column = static_cast<int>(token->getCharPositionInLine());
-        const std::size_t start = token->getStartIndex();
-        const std::size_t stop = token->getStopIndex();
-        place.Length = stop != static_cast<std::size_t>(-1) && stop >= start ? static_cast<int>(stop - start + 1) : 1;
-        return place;
-    }
-
     void DiagramBuilder::report(Severity level, const Place &place, const std::string &message) {
-        constexpr std::size_t maximumProblems = 1000;
-        if (result.Problems.size() < maximumProblems) {
-            result.Problems.push_back({level, place.Line, place.Column, place.Length, message});
-        } else if (result.Problems.size() == maximumProblems) {
-            result.Problems.push_back({Severity::Error, place.Line, place.Column, 0, "Too many problems"});
-        }
+        ProblemSink(result.Problems).report(level, place, message);
     }
 
     void DiagramBuilder::report(Severity level, const antlr4::Token *token, const std::string &message) {

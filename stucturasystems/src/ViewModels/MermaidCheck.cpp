@@ -45,10 +45,18 @@ namespace StructuraSystems::Client {
     }
 
     QVariantMap MermaidInfo::toMap() const {
-        const char *kind = Type == Kind::Sequence ? "sequence" : Type == Kind::Other ? "other" : "empty";
+        const char *kind = "empty";
+        switch (Type) {
+            case Kind::Empty: break;
+            case Kind::Sequence: kind = "sequence"; break;
+            case Kind::Class: kind = "class"; break;
+            case Kind::State: kind = "state"; break;
+            case Kind::Flowchart: kind = "flowchart"; break;
+            case Kind::Other: kind = "other"; break;
+        }
         return {{"kind", QString::fromLatin1(kind)},
                 {"errors", HasErrors},
-                {"diagram", HasParticipants},
+                {"diagram", HasDiagram},
                 {"title", Title},
                 {"description", Description}};
     }
@@ -59,16 +67,21 @@ namespace StructuraSystems::Client {
         if (QStringView(text).trimmed().isEmpty())
             return info;
 
-        const auto result = StructuraSystems::Mermaid::parseSequenceDiagram(body);
-        if (result.OtherType) {
-            info.Type = MermaidInfo::Kind::Other;
-            return info;
+        using StructuraSystems::Mermaid::DiagramType;
+        const auto result = StructuraSystems::Mermaid::parseDiagram(body);
+        switch (result.Type) {
+            case DiagramType::Sequence: info.Type = MermaidInfo::Kind::Sequence; break;
+            case DiagramType::Class: info.Type = MermaidInfo::Kind::Class; break;
+            case DiagramType::State: info.Type = MermaidInfo::Kind::State; break;
+            case DiagramType::Flowchart: info.Type = MermaidInfo::Kind::Flowchart; break;
+            case DiagramType::Other:
+                info.Type = MermaidInfo::Kind::Other;
+                return info;
         }
-        info.Type = MermaidInfo::Kind::Sequence;
         info.HasErrors = result.hasErrors();
-        info.HasParticipants = !result.Diagram.Participants.empty();
-        info.Title = QString::fromStdString(result.Diagram.AccTitle.empty() ? result.Diagram.Title : result.Diagram.AccTitle);
-        info.Description = QString::fromStdString(result.Diagram.AccDescription);
+        info.HasDiagram = result.HasContent;
+        info.Title = QString::fromStdString(result.Title);
+        info.Description = QString::fromStdString(result.Description);
         for (const auto &found : result.Problems) {
             Problem problem;
             problem.Message = QString::fromStdString(found.Message);

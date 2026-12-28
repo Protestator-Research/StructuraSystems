@@ -9,7 +9,11 @@
 
 namespace StructuraSystems::Mermaid {
     /** What a text is used for; each role may have its own font. */
-    enum class TextRole { Participant, Message, Note, Fragment, Number, Title };
+    enum class TextRole {
+        Participant, Message, Note, Fragment, Number, Title,
+        Heading,  ///< Names of classes: bold.
+        Emphasis  ///< Abstract members and interfaces: italic.
+    };
 
     struct TextSize {
         double Width = 0;

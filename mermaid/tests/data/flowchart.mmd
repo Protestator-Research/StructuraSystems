@@ -1,0 +1,7 @@
+flowchart LR
+    C[MQTT-Clients] --> B[Rust: Broker und Hub]
+    B -->|update_variable + Ankunftszeit| M[C++: Modell]
+    M -->|Änderungssatz| Q[C++: Warteschlange]
+    Q --> W[C++: Schreiber-Thread]
+    W --> DB[(PostgreSQL)]
+    DB --> R[Rust: REST-API, nur lesend]

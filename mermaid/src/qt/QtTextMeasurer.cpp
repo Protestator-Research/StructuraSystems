@@ -17,6 +17,10 @@ namespace StructuraSystems::Mermaid {
         if (role == TextRole::Title) {
             scale(1.3);
             font.setBold(true);
+        } else if (role == TextRole::Heading) {
+            font.setBold(true);
+        } else if (role == TextRole::Emphasis) {
+            font.setItalic(true);
         } else if (role == TextRole::Number) {
             scale(0.8);
             font.setBold(true);

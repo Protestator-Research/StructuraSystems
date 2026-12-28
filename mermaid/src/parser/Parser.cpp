@@ -1,78 +1,30 @@
 #include "mermaid/Parser.h"
 
 #include "DiagramBuilder.h"
+#include "ParserSupport.h"
 #include "Preprocessor.h"
+#include "Text.h"
 
 #include "MermaidSequenceLexer.h"
 #include "MermaidSequenceParser.h"
 
 #include <algorithm>
 #include <memory>
+#include <type_traits>
 
 namespace StructuraSystems::Mermaid {
     namespace {
-        /** Remembers the token of the first syntax error instead of printing it. */
-        class FirstError : public antlr4::BaseErrorListener {
-        public:
-            antlr4::Token *Offending = nullptr;
-
-            void syntaxError(antlr4::Recognizer *, antlr4::Token *offendingSymbol, size_t, size_t, const std::string &,
-                             std::exception_ptr) override {
-                if (Offending == nullptr) {
-                    Offending = offendingSymbol;
-                }
-            }
-        };
-
-        using Tokens = std::vector<std::unique_ptr<antlr4::Token>>;
-
-        /** First words of the other diagram types of Mermaid. */
-        bool isOtherDiagramType(const std::string &word) {
-            static constexpr std::string_view types[] = {
-                "flowchart", "flowchart-elk", "graph", "classDiagram", "classDiagram-v2", "stateDiagram",
-                "stateDiagram-v2", "erDiagram", "gantt", "pie", "journey", "gitGraph", "mindmap", "timeline",
-                "quadrantChart", "requirementDiagram", "requirement", "C4Context", "C4Container", "C4Component",
-                "C4Dynamic", "C4Deployment", "sankey", "sankey-beta", "xychart", "xychart-beta", "block",
-                "block-beta", "packet", "packet-beta", "kanban", "architecture", "architecture-beta", "radar-beta",
-                "treemap", "treemap-beta", "zenuml", "info"
-            };
-            return std::find(std::begin(types), std::end(types), word) != std::end(types);
-        }
-
-        /** Code points of the text up to the first blank. */
-        int firstWordLength(const std::string &text) {
-            int length = 0;
-            for (const char c : text) {
-                if (c == ' ' || c == '\t' || c == '\r' || c == '\n') break;
-                length += (static_cast<unsigned char>(c) & 0xC0) != 0x80;
-            }
-            return length;
-        }
-
-        /** Problem for a statement the parser does not accept. */
-        Problem syntaxProblem(const antlr4::Token &offending, const antlr4::Token &last, bool hasArrow, bool hasText) {
-            Problem problem;
-            const bool atEnd = offending.getType() == antlr4::Token::EOF;
-            const antlr4::Token &token = atEnd ? last : offending;
-            const int length = static_cast<int>(token.getStopIndex() + 1 - token.getStartIndex());
-            problem.Line = static_cast<int>(token.getLine());
-            problem.Column = static_cast<int>(token.getCharPositionInLine());
-            problem.Length = length;
-            const std::string text = const_cast<antlr4::Token &>(token).getText();
-            if (atEnd && hasArrow && !hasText) {
+        /** As syntaxProblem(), with a hint for a message without text. */
+        Problem messageProblem(const antlr4::Token &offending, const antlr4::Token &last, bool hasArrow, bool hasText) {
+            Problem problem = syntaxProblem(offending, last);
+            if (offending.getType() == antlr4::Token::EOF && hasArrow && !hasText) {
                 problem.Message = "A message needs ': text' after the receiver";
-                problem.Column += length;
-                problem.Length = 1;
-            } else if (atEnd) {
-                problem.Message = "The statement is not complete";
-                problem.Column += length;
-                problem.Length = 1;
-            } else if (text.size() > 40) {
-                problem.Message = "This is not understood here";
-            } else {
-                problem.Message = "Unexpected '" + text + "'";
             }
             return problem;
+        }
+
+        bool isOtherThanSequence(const std::string &word) {
+            return word != "sequenceDiagram" && isKnownDiagramType(word);
         }
 
         void parseInto(std::string_view utf8, ParseResult &result) {
@@ -127,13 +79,13 @@ namespace StructuraSystems::Mermaid {
                         if (headerMissing) {
                             builder.reportMissingHeader(start, startLength);
                             // With an arrow it is a broken message of a participant that is called like a type.
-                            if (!hasArrow && isOtherDiagramType(detectDiagramType(utf8))) {
+                            if (!hasArrow && isOtherThanSequence(detectDiagramType(utf8))) {
                                 otherType = true;
                                 return;
                             }
                         }
-                        const Problem problem = syntaxProblem(*offending, *all[all.size() - 2], hasArrow, hasText);
-                        if (result.Problems.size() < 1000) {
+                        const Problem problem = messageProblem(*offending, *all[all.size() - 2], hasArrow, hasText);
+                        if (result.Problems.size() < MaximumProblems) {
                             result.Problems.push_back(problem);
                         }
                         return;
@@ -188,10 +140,59 @@ namespace StructuraSystems::Mermaid {
         } catch (...) {
             result.Problems.push_back({Severity::Error, 1, 0, 0, "The diagram cannot be read"});
         }
-        std::stable_sort(result.Problems.begin(), result.Problems.end(), [](const Problem &a, const Problem &b) {
-            return a.Line != b.Line ? a.Line < b.Line : a.Column < b.Column;
-        });
+        sortProblems(result.Problems);
         return result;
+    }
+
+    bool AnyDiagram::hasErrors() const {
+        return std::any_of(Problems.begin(), Problems.end(),
+                           [](const Problem &problem) { return problem.Level == Severity::Error; });
+    }
+
+    namespace {
+        template<class Result>
+        void takeOver(AnyDiagram &any, DiagramType type, Result result) {
+            if (result.OtherType) {
+                any.Type = DiagramType::Other;
+                return;
+            }
+            any.Type = type;
+            any.Problems = std::move(result.Problems);
+            any.Title = result.Diagram.AccTitle.empty() ? result.Diagram.Title : result.Diagram.AccTitle;
+            any.Description = result.Diagram.AccDescription;
+            if constexpr (std::is_same_v<Result, FlowParseResult>) {
+                any.HasContent = !result.Diagram.Nodes.empty() || !result.Diagram.Subgraphs.empty();
+            } else if constexpr (std::is_same_v<Result, ParseResult>) {
+                any.HasContent = !result.Diagram.Participants.empty();
+            } else if constexpr (std::is_same_v<Result, ClassParseResult>) {
+                any.HasContent = !result.Diagram.Classes.empty() || !result.Diagram.Notes.empty()
+                                 || !result.Diagram.Namespaces.empty();
+            } else {
+                any.HasContent = !result.Diagram.States.empty();
+            }
+            any.Model = std::move(result.Diagram);
+        }
+    }
+
+    AnyDiagram parseDiagram(std::string_view utf8) {
+        AnyDiagram any;
+        try {
+            const std::string word = Text::lower(detectDiagramType(utf8));
+            // A misspelled header like `classDiagramm` is still read as what it is meant to be.
+            if (word.rfind("classdiagram", 0) == 0) {
+                takeOver(any, DiagramType::Class, parseClassDiagram(utf8));
+            } else if (word.rfind("statediagram", 0) == 0) {
+                takeOver(any, DiagramType::State, parseStateDiagram(utf8));
+            } else if (word == "flowchart" || word == "graph" || word == "flowchart-elk") {
+                takeOver(any, DiagramType::Flowchart, parseFlowchart(utf8));
+            } else {
+                takeOver(any, DiagramType::Sequence, parseSequenceDiagram(utf8));
+            }
+        } catch (const std::exception &exception) {
+            any.Problems.push_back({Severity::Error, 1, 0, 0,
+                                    std::string("The diagram cannot be read: ") + exception.what()});
+        }
+        return any;
     }
 
     std::string detectDiagramType(std::string_view utf8) {

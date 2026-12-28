@@ -15,7 +15,7 @@ The desktop app is a Qt Quick / Material Design application (light, dark or syst
 - **Online**: connect to a SysML v2 server, browse, open, commit and create online projects; upload local projects.
 - **Digital twins**: wizard that creates a digital twin from selected elements of an online project.
 - **Card editor**: documents are lists of element cards (Markdown, YAML, SysMLv2, KerML) with syntax highlighting, inline editing, reordering, insertion and deletion.
-- **Mermaid**: Mermaid cards (```` ```mermaid ```` in Markdown files) show sequence diagrams and mark their errors; other Mermaid diagram types are shown as text for now.
+- **Mermaid**: Mermaid cards (```` ```mermaid ```` in Markdown files) show sequence, class and state diagrams and flowcharts and mark their errors; other Mermaid diagram types are shown as text for now.
 - **Problems**: F5 parses the current document; findings are listed in a resizable sheet, click one to jump to its card. Long messages are shown in a tooltip and can be copied via the context menu.
 - **Quit protection**: unsaved documents are listed before the application closes.
 - Window size, position, side panel and last destination are remembered between sessions.

@@ -1,15 +1,19 @@
 /**
- * Reading Mermaid sequence diagrams.
+ * Reading Mermaid sequence, class and state diagrams and flowcharts.
  */
 
 #ifndef STRUCTURASYSTEMS_MERMAID_PARSER_H
 #define STRUCTURASYSTEMS_MERMAID_PARSER_H
 
+#include "mermaid/ClassDiagram.h"
 #include "mermaid/Diagram.h"
+#include "mermaid/FlowDiagram.h"
 #include "mermaid/Problem.h"
+#include "mermaid/StateDiagram.h"
 
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace StructuraSystems::Mermaid {
@@ -26,11 +30,68 @@ namespace StructuraSystems::Mermaid {
         bool hasErrors() const;
     };
 
-    /** Blocks (`loop`, `alt`, `rect`, ...) nested deeper than this are reported and ignored. */
+    /** As ParseResult, for class diagrams. */
+    struct ClassParseResult {
+        ClassDiagram Diagram;
+        std::vector<Problem> Problems;
+        bool OtherType = false;
+
+        bool hasErrors() const;
+    };
+
+    /** As ParseResult, for state diagrams. */
+    struct StateParseResult {
+        StateDiagram Diagram;
+        std::vector<Problem> Problems;
+        bool OtherType = false;
+
+        bool hasErrors() const;
+    };
+
+    /** As ParseResult, for flowcharts. */
+    struct FlowParseResult {
+        FlowDiagram Diagram;
+        std::vector<Problem> Problems;
+        bool OtherType = false;
+
+        bool hasErrors() const;
+    };
+
+    enum class DiagramType { Sequence, Class, State, Flowchart, Other };
+
+    /** Any diagram, for clients that do not care which kind a text is. */
+    struct AnyDiagram {
+        DiagramType Type = DiagramType::Sequence;
+        /** std::monostate for DiagramType::Other. */
+        std::variant<std::monostate, Diagram, ClassDiagram, StateDiagram, FlowDiagram> Model;
+        std::vector<Problem> Problems;
+        std::string Title;        ///< accTitle, else the title of the diagram.
+        std::string Description;  ///< accDescr
+        bool HasContent = false;  ///< There is something to draw.
+
+        bool hasErrors() const;
+    };
+
+    /** Blocks (`loop`, `alt`, `rect`, namespaces, composite states, ...) nested deeper are reported and ignored. */
     inline constexpr int MaximumBlockDepth = 64;
+
+    /** Larger class and state diagrams are cut off with a warning. */
+    inline constexpr int MaximumNodes = 1000;
+    inline constexpr int MaximumEdges = 2000;
+    inline constexpr int MaximumMembers = 300;  ///< Per class.
 
     /** Reads one sequence diagram. Never throws; broken or invalid UTF-8 input gives problems. */
     ParseResult parseSequenceDiagram(std::string_view utf8);
+    ClassParseResult parseClassDiagram(std::string_view utf8);
+    StateParseResult parseStateDiagram(std::string_view utf8);
+    /** `flowchart`, `graph` and `flowchart-elk`. */
+    FlowParseResult parseFlowchart(std::string_view utf8);
+
+    /**
+     * Detects the kind of the text and reads it. A text of no known kind is read as sequence diagram (and reports the
+     * missing header); other Mermaid diagram types give an empty result without problems.
+     */
+    AnyDiagram parseDiagram(std::string_view utf8);
 
     /**
      * Cheap look at the first meaningful word (front matter, directives and comments are skipped).
