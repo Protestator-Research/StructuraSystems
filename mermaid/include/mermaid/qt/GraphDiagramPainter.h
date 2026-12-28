@@ -1,5 +1,5 @@
 /**
- * Painting of class and state diagram and flowchart layouts.
+ * Painting of class, state and entity relationship diagram and flowchart layouts.
  */
 
 #ifndef STRUCTURASYSTEMS_MERMAID_GRAPHDIAGRAMPAINTER_H
@@ -20,6 +20,7 @@ namespace StructuraSystems::Mermaid {
         static void paint(QPainter &painter, const ClassLayout &layout, const DiagramStyle &style);
         static void paint(QPainter &painter, const StateLayout &layout, const DiagramStyle &style);
         static void paint(QPainter &painter, const FlowLayout &layout, const DiagramStyle &style);
+        static void paint(QPainter &painter, const ErLayout &layout, const DiagramStyle &style);
     };
 }
 

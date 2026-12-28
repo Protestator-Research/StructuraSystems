@@ -91,6 +91,8 @@ namespace StructuraSystems::Mermaid {
                 return layoutStateDiagram(diagram, measurer);
             } else if constexpr (std::is_same_v<Kind, FlowDiagram>) {
                 return layoutFlowchart(diagram, measurer);
+            } else if constexpr (std::is_same_v<Kind, ErDiagram>) {
+                return layoutErDiagram(diagram, measurer);
             } else {
                 return std::monostate();
             }

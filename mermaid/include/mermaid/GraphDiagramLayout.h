@@ -1,11 +1,13 @@
 /**
- * Geometry of class and state diagrams and flowcharts. All are drawn as graphs: see GraphLayout.h.
+ * Geometry of class, state and entity relationship diagrams and flowcharts. All are drawn as graphs: see
+ * GraphLayout.h.
  */
 
 #ifndef STRUCTURASYSTEMS_MERMAID_GRAPHDIAGRAMLAYOUT_H
 #define STRUCTURASYSTEMS_MERMAID_GRAPHDIAGRAMLAYOUT_H
 
 #include "mermaid/ClassDiagram.h"
+#include "mermaid/ErDiagram.h"
 #include "mermaid/FlowDiagram.h"
 #include "mermaid/Layout.h"
 #include "mermaid/StateDiagram.h"
@@ -154,6 +156,44 @@ namespace StructuraSystems::Mermaid {
 
     FlowLayout layoutFlowchart(const FlowDiagram &diagram, const TextMeasurer &measurer,
                                const LayoutOptions &options = LayoutOptions());
+
+    /** One row of the attribute table of an entity: type, name, keys and comment. Unused cells are empty. */
+    struct ErRowLayout {
+        Rect Bounds;
+        TextBlock Cells[4];
+    };
+
+    struct ErEntityLayout {
+        int Entity = 0;  ///< Index in ErDiagram::Entities.
+        Rect Bounds;
+        TextBlock Name;
+        std::vector<ErRowLayout> Rows;  ///< Below the header; the first one starts at its lower edge.
+        std::vector<double> Columns;    ///< Horizontal positions of the lines between the columns.
+        BoxStyle Style;
+    };
+
+    struct ErRelationshipLayout {
+        std::vector<Point> Points;  ///< From the end at From to the end at To; empty if it cannot be drawn.
+        bool Identifying = true;
+        ErCardinality FromCardinality = ErCardinality::ExactlyOne;
+        ErCardinality ToCardinality = ErCardinality::ExactlyOne;
+        TextBlock Label;
+    };
+
+    struct ErLayout {
+        double Width = 0;
+        double Height = 0;
+        TextBlock Title;
+        std::vector<FlowContainerLayout> Subgraphs;  ///< Outer ones before what is in them.
+        std::vector<ErEntityLayout> Entities;
+        std::vector<ErRelationshipLayout> Relationships;  ///< One per relationship of the diagram, in its order.
+    };
+
+    /** The longest the marks of a cardinality reach from the entity along the line. */
+    inline constexpr double ErMarkerLength = 22;
+
+    ErLayout layoutErDiagram(const ErDiagram &diagram, const TextMeasurer &measurer,
+                             const LayoutOptions &options = LayoutOptions());
 }
 
 #endif //STRUCTURASYSTEMS_MERMAID_GRAPHDIAGRAMLAYOUT_H

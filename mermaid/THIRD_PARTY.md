@@ -2,8 +2,8 @@
 
 ## Mermaid
 
-The sequence, class, state diagram and flowchart grammars in `grammar/`
-(`Mermaid{Sequence,Class,State,Flowchart}{Lexer,Parser}.g4`) and
+The sequence, class, state diagram, entity relationship diagram and flowchart grammars in `grammar/`
+(`Mermaid{Sequence,Class,State,Flowchart,Er}{Lexer,Parser}.g4`) and
 the files generated from them in `generated/` are derived from the corresponding grammars of the
 [Mermaid](https://github.com/mermaid-js/mermaid) project, which is published under the MIT License:
 

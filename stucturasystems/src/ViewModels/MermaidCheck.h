@@ -22,6 +22,7 @@ namespace StructuraSystems::Client {
             Class,      ///< A class diagram
             State,      ///< A state diagram
             Flowchart,  ///< A flowchart (`flowchart`, `graph`)
+            Er,         ///< An entity relationship diagram
             Other       ///< Another kind of Mermaid diagram, which is not drawn yet
         };
 
@@ -37,7 +38,7 @@ namespace StructuraSystems::Client {
          */
         QList<Problem> Problems;
 
-        /** For QML: {kind: "empty" | "sequence" | "class" | "state" | "flowchart" | "other",
+        /** For QML: {kind: "empty" | "sequence" | "class" | "state" | "flowchart" | "er" | "other",
          *  errors, diagram, title, description}. */
         [[nodiscard]] QVariantMap toMap() const;
     };

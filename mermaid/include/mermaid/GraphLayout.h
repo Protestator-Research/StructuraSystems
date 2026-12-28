@@ -57,6 +57,10 @@ namespace StructuraSystems::Mermaid {
         int MaximumClusterDepth = 64;
         /** Long edges beyond this many helper points are led around the graph instead. */
         int MaximumDummies = 20000;
+        double LoopStep = 18;   ///< How far each further edge from a node to itself reaches out.
+        double LoopSpread = 12; ///< Half the distance between the ends of such an edge, about.
+        /** If set, the ends of further such edges are this far apart, and the node grows to make room for them. */
+        double LoopPitch = 0;
     };
 
     struct GraphRoute {

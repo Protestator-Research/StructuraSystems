@@ -738,6 +738,9 @@ Pane {
                     return title ? qsTr("State diagram: %1").arg(title) : qsTr("State diagram");
                 case "flowchart":
                     return title ? qsTr("Flowchart: %1").arg(title) : qsTr("Flowchart");
+                case "er":
+                    return title ? qsTr("Entity relationship diagram: %1").arg(title)
+                                 : qsTr("Entity relationship diagram");
                 default:
                     return title ? qsTr("Sequence diagram: %1").arg(title) : qsTr("Sequence diagram");
                 }

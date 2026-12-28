@@ -26,7 +26,6 @@ namespace StructuraSystems::Mermaid {
         constexpr double Huge = 1e7;
         constexpr double DummyWidth = 2;
         constexpr double DummyGap = 14;
-        constexpr double LoopStep = 18;
         constexpr double Unset = std::numeric_limits<double>::quiet_NaN();
 
         double sane(double value) {
@@ -349,8 +348,12 @@ namespace StructuraSystems::Mermaid {
                     vertex.Width = std::max(vertex.Width, std::min(std::max(above[v], below[v]) / 0.8, Huge));
                     if (endWidth[v] > 0) vertex.After += endWidth[v] + 8;
                     if (loopCount[v] > 0) {
-                        vertex.After += loopCount[v] * LoopStep + loopWidth[v] + 6;
+                        vertex.After += loopCount[v] * options.LoopStep + loopWidth[v] + 6;
                         vertex.Height = std::max(vertex.Height, loopHeight[v]);
+                        if (options.LoopPitch > 0) {
+                            const double ends = 2 * (options.LoopSpread + (loopCount[v] - 1) * options.LoopPitch);
+                            vertex.Height = std::max(vertex.Height, ends + 16);
+                        }
                     }
                 }
                 layers.assign(at(highest) + 1, {});
@@ -743,16 +746,18 @@ namespace StructuraSystems::Mermaid {
                     const Edge &edge = level.Edges[at(e)];
                     const auto v = at(vertexOfItem[at(edge.From)]);
                     const Rect rect = rectOf(vertices[v]);
-                    const double step = (seen[v] + 1) * LoopStep;
+                    const double step = (seen[v] + 1) * options.LoopStep;
                     const double part = static_cast<double>(seen[v] + 1) / static_cast<double>(total[v] + 1);
-                    const double spread = std::min(rect.Height * 0.3, 12.0);
-                    const double from = rect.centerY() - spread * (0.4 + part);
-                    const double to = rect.centerY() + spread * (0.4 + part);
+                    const double spread = std::min(rect.Height * 0.3, options.LoopSpread);
+                    const double half = options.LoopPitch > 0 ? options.LoopSpread + seen[v] * options.LoopPitch
+                                                              : spread * (0.4 + part);
+                    const double from = rect.centerY() - half;
+                    const double to = rect.centerY() + half;
                     Route &route = result.Routes[at(e)];
                     const double outer = rect.right() + step;
                     route.Points = {{rect.right(), from}, {outer, from}, {outer, to}, {rect.right(), to}};
                     if (edge.Label.Width > 0) {
-                        route.Label = {rect.right() + total[v] * LoopStep + 4, rect.centerY() - labels[v] / 2 + y[v],
+                        route.Label = {rect.right() + total[v] * options.LoopStep + 4, rect.centerY() - labels[v] / 2 + y[v],
                                        edge.Label.Width, edge.Label.Height};
                         y[v] += edge.Label.Height + 4;
                     }

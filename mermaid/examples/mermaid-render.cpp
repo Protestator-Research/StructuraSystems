@@ -1,5 +1,5 @@
 /**
- * Renders a sequence, class or state diagram or flowchart file to a PNG: mermaid-render in.mmd out.png [--dark]
+ * Renders a sequence, class, state or entity relationship diagram or flowchart file to a PNG: mermaid-render in.mmd out.png [--dark]
  * Exit code 0 without errors, 2 if the diagram has errors (the image is still written), 1 if nothing could be done.
  */
 
@@ -89,6 +89,8 @@ int main(int argc, char **argv) {
         written = render(layoutStateDiagram(*states, measurer), style, arguments[1], graph);
     } else if (const FlowDiagram *flowchart = std::get_if<FlowDiagram>(&result.Model)) {
         written = render(layoutFlowchart(*flowchart, measurer), style, arguments[1], graph);
+    } else if (const ErDiagram *entities = std::get_if<ErDiagram>(&result.Model)) {
+        written = render(layoutErDiagram(*entities, measurer), style, arguments[1], graph);
     } else {
         std::fprintf(stderr, "This type of diagram is not drawn: '%s'\n",
                      detectDiagramType(std::string_view(content.constData(),

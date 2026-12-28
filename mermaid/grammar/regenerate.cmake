@@ -14,7 +14,8 @@ file(MAKE_DIRECTORY "${GENERATED_DIR}")
 
 # Run inside the grammar folder with relative paths: the generated files must not contain paths of this machine.
 foreach(grammar MermaidSequenceLexer.g4 MermaidSequenceParser.g4 MermaidClassLexer.g4 MermaidClassParser.g4
-        MermaidStateLexer.g4 MermaidStateParser.g4 MermaidFlowchartLexer.g4 MermaidFlowchartParser.g4)
+        MermaidStateLexer.g4 MermaidStateParser.g4 MermaidFlowchartLexer.g4 MermaidFlowchartParser.g4
+        MermaidErLexer.g4 MermaidErParser.g4)
     execute_process(
             COMMAND "${JAVA_EXECUTABLE}" -jar "${ANTLR_JAR}" -Dlanguage=Cpp
                     -package StructuraSystems::Mermaid -no-listener -no-visitor -Xexact-output-dir

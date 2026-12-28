@@ -31,6 +31,8 @@ mermaid_test(test_layout mermaid-core)
 mermaid_test(test_class mermaid-core)
 mermaid_test(test_state mermaid-core)
 mermaid_test_per_case(test_flowchart flowchart)
+mermaid_test_per_case(test_er er)
+target_compile_definitions(test_er PRIVATE MERMAID_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 target_compile_definitions(test_flowchart PRIVATE MERMAID_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 target_compile_definitions(test_class PRIVATE MERMAID_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 target_compile_definitions(test_state PRIVATE MERMAID_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
@@ -42,7 +44,7 @@ if(MERMAID_BUILD_QT)
     set_tests_properties(test_painting test_item PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     if(TARGET mermaid-render)
-        foreach(sample simple full arrows activations classes states flowchart)
+        foreach(sample simple full arrows activations classes states flowchart er)
             add_test(NAME render_${sample}
                     COMMAND mermaid-render ${CMAKE_CURRENT_SOURCE_DIR}/data/${sample}.mmd
                             ${CMAKE_CURRENT_BINARY_DIR}/${sample}.png)

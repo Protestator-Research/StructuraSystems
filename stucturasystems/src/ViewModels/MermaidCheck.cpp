@@ -52,6 +52,7 @@ namespace StructuraSystems::Client {
             case Kind::Class: kind = "class"; break;
             case Kind::State: kind = "state"; break;
             case Kind::Flowchart: kind = "flowchart"; break;
+            case Kind::Er: kind = "er"; break;
             case Kind::Other: kind = "other"; break;
         }
         return {{"kind", QString::fromLatin1(kind)},
@@ -74,6 +75,7 @@ namespace StructuraSystems::Client {
             case DiagramType::Class: info.Type = MermaidInfo::Kind::Class; break;
             case DiagramType::State: info.Type = MermaidInfo::Kind::State; break;
             case DiagramType::Flowchart: info.Type = MermaidInfo::Kind::Flowchart; break;
+            case DiagramType::Er: info.Type = MermaidInfo::Kind::Er; break;
             case DiagramType::Other:
                 info.Type = MermaidInfo::Kind::Other;
                 return info;

@@ -1,0 +1,30 @@
+---
+title: Order management
+---
+erDiagram
+    CUSTOMER ||--o{ ORDER : places
+    ORDER ||--|{ LINE-ITEM : contains
+    CUSTOMER }|..|{ DELIVERY-ADDRESS : uses
+    PRODUCT ||--o{ LINE-ITEM : "ordered in"
+    CATEGORY |o--o{ CATEGORY : "parent of"
+    CUSTOMER {
+        string name
+        string custNumber PK "assigned at registration"
+        string sector
+    }
+    ORDER {
+        int orderNumber PK
+        string deliveryAddress FK
+        date? shipped "empty while the order has not yet left the warehouse"
+    }
+    LINE-ITEM {
+        string productCode FK, UK
+        int quantity
+        float pricePerUnit
+    }
+    PRODUCT["Product (catalogue)"] {
+        varchar(255) code PK
+        string[] tags
+    }
+    classDef important fill:#f9d5a7,stroke:#a0602a,color:#000
+    class ORDER important

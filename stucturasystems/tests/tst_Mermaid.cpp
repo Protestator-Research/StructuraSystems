@@ -227,7 +227,7 @@ private slots:
         QTest::newRow("blank") << " \n\t\n" << "empty";
         QTest::newRow("swimlane") << "swimlane-beta\n  A-->B\n" << "other";
         QTest::newRow("sankey") << "%% c\nsankey-beta\n  a,b,1\n" << "other";
-        for (const char *type : {"erDiagram", "gantt", "pie", "journey", "gitGraph", "mindmap", "timeline",
+        for (const char *type : {"architecture-beta", "gantt", "pie", "journey", "gitGraph", "mindmap", "timeline",
                                  "quadrantChart", "requirementDiagram", "C4Context", "xychart-beta", "block-beta"})
             QTest::newRow(type) << QString::fromLatin1(type) + "\n  x\n" << "other";
     }
@@ -295,6 +295,8 @@ private slots:
                                    << "flowchart LR\n  A-->B\n  C[open\n";
         QTest::newRow("graph") << "graph TD;\n  accTitle: Zoo\n  A-->B;\n" << "flowchart"
                                << "graph TD;\n  A-->B;\n  -->\n";
+        QTest::newRow("er") << "erDiagram\n  accTitle: Zoo\n  ANIMAL ||--o{ FOOD : eats\n" << "er"
+                            << "erDiagram\n  ANIMAL ||--o{ FOOD : eats\n  ANIMAL ||--o{ PEN\n";
     }
 
     void classAndStateDiagrams() {

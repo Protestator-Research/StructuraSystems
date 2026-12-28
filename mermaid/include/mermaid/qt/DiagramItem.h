@@ -114,8 +114,8 @@ namespace StructuraSystems::Mermaid {
             std::optional<QColor> Note;
         };
 
-        using AnyModel = std::variant<std::monostate, Diagram, ClassDiagram, StateDiagram, FlowDiagram>;
-        using AnyGeometry = std::variant<std::monostate, Layout, ClassLayout, StateLayout, FlowLayout>;
+        using AnyModel = std::variant<std::monostate, Diagram, ClassDiagram, StateDiagram, FlowDiagram, ErDiagram>;
+        using AnyGeometry = std::variant<std::monostate, Layout, ClassLayout, StateLayout, FlowLayout, ErLayout>;
 
         void relayout();
         /** Natural size of the diagram. */

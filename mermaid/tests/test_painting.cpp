@@ -151,6 +151,90 @@ TEST(classAndStateSamplesRender) {
     }
 }
 
+TEST(entityRelationshipDiagramsRender) {
+    const char *text = "erDiagram\n A ||--o{ B : has\n A {\n  int id PK \"key\"\n  string name\n }\n subgraph s\n  C\n end\n"
+                       " B }|..|| C : x\n style B fill:#c8f0c8\n";
+    for (const DiagramStyle &style : {DiagramStyle::light(), DiagramStyle::dark()}) {
+        const QtTextMeasurer measurer(style.Font);
+        const ErParseResult result = parseErDiagram(text);
+        CHECK(result.Problems.empty());
+        const QImage image = renderGraph(layoutErDiagram(result.Diagram, measurer), style);
+        CHECK(image.pixelColor(1, 1) == style.Background);
+        CHECK(image.pixelColor(image.width() - 1, image.height() - 1) == QColor(255, 0, 255));
+        CHECK(countColor(image, style.ParticipantFill) > 500);
+    }
+}
+
+TEST(everyCardinalityHasItsMarksInAllDirections) {
+    const DiagramStyle style = DiagramStyle::light();
+    // How far from the entity and how far beside the line there is ink, for each kind of mark.
+    struct Expected {
+        ErCardinality Kind;
+        std::vector<std::pair<double, double>> Ink;
+        std::vector<std::pair<double, double>> Empty;
+    };
+    const std::vector<Expected> expected = {
+        {ErCardinality::ZeroOrOne, {{7, 6}, {15, 4.5}}, {{15, 0}, {2, 6}, {12, 6}}},
+        {ErCardinality::ExactlyOne, {{7, 6}, {12, 6}}, {{2, 6}, {16.5, 4.5}}},
+        {ErCardinality::ZeroOrMore, {{1, 6}, {6, 3}, {16.5, 4.5}}, {{16.5, 0}, {7, 6.5}, {11, 6}}},
+        {ErCardinality::OneOrMore, {{1, 6}, {6, 3}, {14, 6}}, {{9, 6}, {18, 4.5}}},
+        {ErCardinality::Parent, {}, {}}  // no mark, checked below
+    };
+    const Point directions[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (const Expected &mark : expected) {
+        for (const Point &away : directions) {
+            // A line of 80 from the entity end in the middle, and the mark under test at that end.
+            ErLayout layout;
+            layout.Width = 200;
+            layout.Height = 200;
+            ErRelationshipLayout line;
+            const Point end{100, 100};
+            line.Points = {end, {end.X + away.X * 80, end.Y + away.Y * 80}};
+            line.FromCardinality = mark.Kind;
+            line.ToCardinality = ErCardinality::ExactlyOne;
+            layout.Relationships.push_back(line);
+            const QImage image = renderGraph(layout, style);
+            const auto ink = [&](double along, double beside) {
+                // The darkest pixel next to the place: lines are thin and smoothed.
+                int darkest = 255;
+                const double x = end.X + away.X * along - away.Y * beside;
+                const double y = end.Y + away.Y * along + away.X * beside;
+                for (int dx = -1; dx <= 0; ++dx) {
+                    for (int dy = -1; dy <= 0; ++dy) {
+                        darkest = std::min(darkest, qGray(image.pixel(static_cast<int>(std::lround(x)) + dx,
+                                                                      static_cast<int>(std::lround(y)) + dy)));
+                    }
+                }
+                return darkest < 180;
+            };
+            if (mark.Kind == ErCardinality::Parent) {
+                // The line runs to the entity and there is nothing beside it.
+                for (double along = 1; along <= ErMarkerLength; along += 1) {
+                    CHECK(ink(along, 0));
+                    for (double beside = 2.5; beside <= 9; beside += 0.5) {
+                        CHECK(!ink(along, beside));
+                        CHECK(!ink(along, -beside));
+                    }
+                }
+            }
+            for (const auto &[along, beside] : mark.Ink) {
+                if (!ink(along, beside) || !ink(along, -beside)) {
+                    fail(__FILE__, __LINE__, "no ink of kind " + std::to_string(static_cast<int>(mark.Kind)) + " at "
+                                             + std::to_string(along) + " for " + std::to_string(away.X) + ","
+                                             + std::to_string(away.Y));
+                }
+            }
+            for (const auto &[along, beside] : mark.Empty) {
+                if (beside > 0 && (ink(along, beside) || ink(along, -beside))) {
+                    fail(__FILE__, __LINE__, "ink of kind " + std::to_string(static_cast<int>(mark.Kind)) + " at "
+                                             + std::to_string(along) + " for " + std::to_string(away.X) + ","
+                                             + std::to_string(away.Y));
+                }
+            }
+        }
+    }
+}
+
 TEST(flowchartsRenderWithShapesAndLinks) {
     const char *text = "flowchart LR\n a[(db)] ==> b{choice} -.-> c((round))\n c --x d --o e\n subgraph s\n  f\n end\n"
                        " e -->|label| s\n style a fill:#c8f0c8\n";

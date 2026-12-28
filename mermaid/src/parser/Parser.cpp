@@ -167,6 +167,8 @@ namespace StructuraSystems::Mermaid {
             } else if constexpr (std::is_same_v<Result, ClassParseResult>) {
                 any.HasContent = !result.Diagram.Classes.empty() || !result.Diagram.Notes.empty()
                                  || !result.Diagram.Namespaces.empty();
+            } else if constexpr (std::is_same_v<Result, ErParseResult>) {
+                any.HasContent = !result.Diagram.Entities.empty() || !result.Diagram.Subgraphs.empty();
             } else {
                 any.HasContent = !result.Diagram.States.empty();
             }
@@ -185,6 +187,8 @@ namespace StructuraSystems::Mermaid {
                 takeOver(any, DiagramType::State, parseStateDiagram(utf8));
             } else if (word == "flowchart" || word == "graph" || word == "flowchart-elk") {
                 takeOver(any, DiagramType::Flowchart, parseFlowchart(utf8));
+            } else if (word.rfind("erdiagram", 0) == 0) {
+                takeOver(any, DiagramType::Er, parseErDiagram(utf8));
             } else {
                 takeOver(any, DiagramType::Sequence, parseSequenceDiagram(utf8));
             }

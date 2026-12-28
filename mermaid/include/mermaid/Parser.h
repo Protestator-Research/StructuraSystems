@@ -1,5 +1,5 @@
 /**
- * Reading Mermaid sequence, class and state diagrams and flowcharts.
+ * Reading Mermaid sequence, class, state and entity relationship diagrams and flowcharts.
  */
 
 #ifndef STRUCTURASYSTEMS_MERMAID_PARSER_H
@@ -7,6 +7,7 @@
 
 #include "mermaid/ClassDiagram.h"
 #include "mermaid/Diagram.h"
+#include "mermaid/ErDiagram.h"
 #include "mermaid/FlowDiagram.h"
 #include "mermaid/Problem.h"
 #include "mermaid/StateDiagram.h"
@@ -57,13 +58,22 @@ namespace StructuraSystems::Mermaid {
         bool hasErrors() const;
     };
 
-    enum class DiagramType { Sequence, Class, State, Flowchart, Other };
+    /** As ParseResult, for entity relationship diagrams. */
+    struct ErParseResult {
+        ErDiagram Diagram;
+        std::vector<Problem> Problems;
+        bool OtherType = false;
+
+        bool hasErrors() const;
+    };
+
+    enum class DiagramType { Sequence, Class, State, Flowchart, Er, Other };
 
     /** Any diagram, for clients that do not care which kind a text is. */
     struct AnyDiagram {
         DiagramType Type = DiagramType::Sequence;
         /** std::monostate for DiagramType::Other. */
-        std::variant<std::monostate, Diagram, ClassDiagram, StateDiagram, FlowDiagram> Model;
+        std::variant<std::monostate, Diagram, ClassDiagram, StateDiagram, FlowDiagram, ErDiagram> Model;
         std::vector<Problem> Problems;
         std::string Title;        ///< accTitle, else the title of the diagram.
         std::string Description;  ///< accDescr
@@ -75,10 +85,10 @@ namespace StructuraSystems::Mermaid {
     /** Blocks (`loop`, `alt`, `rect`, namespaces, composite states, ...) nested deeper are reported and ignored. */
     inline constexpr int MaximumBlockDepth = 64;
 
-    /** Larger class and state diagrams are cut off with a warning. */
+    /** Larger class, state and entity relationship diagrams are cut off with a warning. */
     inline constexpr int MaximumNodes = 1000;
     inline constexpr int MaximumEdges = 2000;
-    inline constexpr int MaximumMembers = 300;  ///< Per class.
+    inline constexpr int MaximumMembers = 300;  ///< Per class; attributes per entity.
 
     /** Reads one sequence diagram. Never throws; broken or invalid UTF-8 input gives problems. */
     ParseResult parseSequenceDiagram(std::string_view utf8);
@@ -86,6 +96,7 @@ namespace StructuraSystems::Mermaid {
     StateParseResult parseStateDiagram(std::string_view utf8);
     /** `flowchart`, `graph` and `flowchart-elk`. */
     FlowParseResult parseFlowchart(std::string_view utf8);
+    ErParseResult parseErDiagram(std::string_view utf8);
 
     /**
      * Detects the kind of the text and reads it. A text of no known kind is read as sequence diagram (and reports the

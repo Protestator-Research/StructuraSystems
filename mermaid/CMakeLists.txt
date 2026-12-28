@@ -1,4 +1,4 @@
-# Mermaid sequence, class and state diagrams and flowcharts: parser, layout and Qt painting.
+# Mermaid sequence, class, state and entity relationship diagrams and flowcharts: parser, layout and Qt painting.
 # Usable as own project (cmake -S mermaid) and through add_subdirectory(mermaid).
 cmake_minimum_required(VERSION 3.21)
 
@@ -51,7 +51,9 @@ set(MERMAID_GENERATED_SOURCES
         generated/MermaidStateLexer.cpp
         generated/MermaidStateParser.cpp
         generated/MermaidFlowchartLexer.cpp
-        generated/MermaidFlowchartParser.cpp)
+        generated/MermaidFlowchartParser.cpp
+        generated/MermaidErLexer.cpp
+        generated/MermaidErParser.cpp)
 
 add_library(mermaid-core STATIC
         ${MERMAID_GENERATED_SOURCES}
@@ -59,6 +61,7 @@ add_library(mermaid-core STATIC
         src/parser/ClassParser.cpp
         src/parser/DiagramBuilder.cpp
         src/parser/FlowParser.cpp
+        src/parser/ErParser.cpp
         src/parser/MermaidLexerBase.cpp
         src/parser/Parser.cpp
         src/parser/ParserSupport.cpp
@@ -69,6 +72,7 @@ add_library(mermaid-core STATIC
         src/layout/DiagramLayoutSupport.cpp
         src/layout/FlowLayout.cpp
         src/layout/FlowShapes.cpp
+        src/layout/ErLayout.cpp
         src/layout/GraphLayout.cpp
         src/layout/SequenceLayout.cpp
         src/layout/StateLayout.cpp

@@ -150,6 +150,9 @@ namespace {
         } else if (const auto *flowchart = std::get_if<FlowDiagram>(&result.Model)) {
             const FlowLayout layout = layoutFlowchart(*flowchart, measurer);
             CHECK(std::isfinite(layout.Width) && std::isfinite(layout.Height));
+        } else if (const auto *entities = std::get_if<ErDiagram>(&result.Model)) {
+            const ErLayout layout = layoutErDiagram(*entities, measurer);
+            CHECK(std::isfinite(layout.Width) && std::isfinite(layout.Height));
         }
     }
 
@@ -269,6 +272,54 @@ TEST(longLinesOfFlowcharts) {
     CHECK(secondsForAny("flowchart\na[" + repeated("\n", 50000) + "x]\n") < 30);
     CHECK(secondsForAny("flowchart\na" + repeated(" --> a", 20000) + "\n") < 30);
     CHECK(secondsForAny("flowchart\nsubgraph " + repeated("w ", 20000) + "\nend\n") < 30);
+}
+
+TEST(erRandomFragments) {
+    randomFragmentsOf("erDiagram\n",
+                      {"A", "B", "\"c d\"", "||", "|o", "o{", "}|", "--", "..", "u", "1", "one", "many", " to ", " : ",
+                       ":::", "{", "}", "[", "]", "string", "name", "PK", ",", "?", "\"", "~", "`", "(", ")", "subgraph ",
+                       "end", "direction LR", "style ", "classDef ", "class ", "fill:#f00", "accTitle:", "accDescr {",
+                       ";", "#", "%%", "\n", "\n", "\n", " ", " ", " ", "\xC3\xA4", "<br/>", "-", "."},
+                      11);
+}
+
+TEST(randomBytesOfEr) {
+    std::mt19937 random(12);
+    for (int i = 0; i < 400; ++i) {
+        std::string text = "erDiagram\n";
+        const auto length = random() % 100;
+        for (unsigned j = 0; j < length; ++j) text += static_cast<char>(random() % 256);
+        checkAny(text);
+    }
+}
+
+TEST(hugeErDiagram) {
+    std::string text = "erDiagram\n";
+    for (int i = 0; i < 3000; ++i) {
+        text += "e" + std::to_string(i % 1500) + " ||--o{ e" + std::to_string((i * 7 + 1) % 1500) + " : r\n";
+    }
+    text += "big {\n" + repeated("string name PK\n", 5000) + "}\n";
+    CHECK(secondsForAny(text) < 60);
+}
+
+TEST(manySubgraphsOfEr) {
+    std::string text = "erDiagram\n";
+    for (int i = 0; i < 400; ++i) text += "subgraph s" + std::to_string(i) + "\nn" + std::to_string(i) + "\nend\n";
+    for (int i = 0; i < 399; ++i) text += "s" + std::to_string(i) + " ||--|| s" + std::to_string(i + 1) + " : x\n";
+    CHECK(secondsForAny(text) < 60);
+    CHECK(secondsForAny("erDiagram\n" + repeated("subgraph a\n", 20000)) < 30);
+    CHECK(secondsForAny("erDiagram\n" + repeated("end\n", 20000)) < 30);
+}
+
+TEST(longLinesOfEr) {
+    CHECK(secondsForAny("erDiagram\n" + std::string(100000, 'a') + "\n") < 20);
+    CHECK(secondsForAny("erDiagram\n" + repeated("a ", 20000) + "\n") < 30);
+    CHECK(secondsForAny("erDiagram\na" + std::string(50000, '-') + "\n") < 20);
+    CHECK(secondsForAny("erDiagram\na {" + std::string(100000, '~') + "}\n") < 30);
+    CHECK(secondsForAny("erDiagram\na {\n" + repeated("x y\n", 50000)) < 30);
+    CHECK(secondsForAny("erDiagram\n" + repeated("a {\n", 20000)) < 30);
+    CHECK(secondsForAny("erDiagram\n\"" + std::string(100000, '*') + "\"\n") < 20);
+    CHECK(secondsForAny("erDiagram\n\"" + repeated("**a ", 20000) + "\"\n") < 20);
 }
 
 // An argument selects one case; CTest runs every case as its own entry (see CMakeLists.txt).

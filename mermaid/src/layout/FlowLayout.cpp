@@ -123,8 +123,10 @@ namespace StructuraSystems::Mermaid {
 
         class Builder {
         public:
-            Builder(const FlowDiagram &diagram, const TextMeasurer &measurer, const LayoutOptions &options)
-                    : diagram(diagram), options(options), blocks(measurer, options.WrapWidth) {}
+            Builder(const FlowDiagram &diagram, const TextMeasurer &measurer, const LayoutOptions &options,
+                    const FlowAdjustments &adjustments)
+                    : diagram(diagram), options(options), adjustments(adjustments),
+                      blocks(measurer, options.WrapWidth) {}
 
             FlowLayout build() {
                 sortOut();
@@ -283,8 +285,10 @@ namespace StructuraSystems::Mermaid {
                         drawn.Label = blocks.block(source.Label, TextRole::Message, true);
                     }
                     GraphNode node;
-                    node.Box = FlowShapes::size(source.Shape, {drawn.Label.Bounds.Width, drawn.Label.Bounds.Height},
-                                                horizontal);
+                    node.Box = adjustments.NodeSize
+                               ? adjustments.NodeSize(n)
+                               : FlowShapes::size(source.Shape, {drawn.Label.Bounds.Width, drawn.Label.Bounds.Height},
+                                                  horizontal);
                     node.CenterPorts = FlowShapes::centerPorts(source.Shape);
                     content.NodeIndex[n] = addNode(content, cluster, node, std::move(drawn));
                 }
@@ -392,11 +396,13 @@ namespace StructuraSystems::Mermaid {
                         edge.Label = {drawn.Label.Bounds.Width + 8, drawn.Label.Bounds.Height + 2};
                     }
                     edge.Length = link.Length;
+                    edge.FromLabel = adjustments.LinkEnd;
+                    edge.ToLabel = adjustments.LinkEnd;
                     content.Layered.Edges.push_back(edge);
                     links.emplace_back(l, std::move(drawn));
                 }
 
-                GraphOptions graphOptions;
+                GraphOptions graphOptions = adjustments.Options;
                 graphOptions.Margin = margin;
                 const GraphGeometry geometry = layoutGraph(content.Layered, graphOptions);
 
@@ -461,7 +467,8 @@ namespace StructuraSystems::Mermaid {
                     }
                     if (!drawn.Label.Lines.empty()) {
                         centre(drawn.Label, route.Label);
-                        if (!onLine(drawn.Points, route.Label)) {
+                        const bool beside = adjustments.LoopLabelsBeside && edge.From == edge.To;
+                        if (!beside && !onLine(drawn.Points, route.Label)) {
                             const Point middle = middleOf(drawn.Points);
                             TextBlocks::move(drawn.Label, middle.X - drawn.Label.Bounds.Width / 2,
                                              middle.Y - drawn.Label.Bounds.Height / 2);
@@ -485,6 +492,7 @@ namespace StructuraSystems::Mermaid {
 
             const FlowDiagram &diagram;
             const LayoutOptions &options;
+            const FlowAdjustments &adjustments;
             TextBlocks blocks;
             std::vector<Scope> scopes;
             std::vector<bool> open;  ///< Per subgraph: a node in it is linked with the outside.
@@ -493,6 +501,11 @@ namespace StructuraSystems::Mermaid {
     }
 
     FlowLayout layoutFlowchart(const FlowDiagram &diagram, const TextMeasurer &measurer, const LayoutOptions &options) {
-        return Builder(diagram, measurer, options).build();
+        return Builder(diagram, measurer, options, FlowAdjustments()).build();
+    }
+
+    FlowLayout layoutFlowGraph(const FlowDiagram &diagram, const TextMeasurer &measurer, const LayoutOptions &options,
+                               const FlowAdjustments &adjustments) {
+        return Builder(diagram, measurer, options, adjustments).build();
     }
 }

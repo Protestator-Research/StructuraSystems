@@ -1,7 +1,7 @@
 # Mermaid diagrams
 
-Reads Mermaid `sequenceDiagram`, `classDiagram`, `stateDiagram` and `flowchart` / `graph` texts, lays them out and
-paints them with Qt. It does not depend on the StructuraSystems client, so that it can become a package of its own.
+Reads Mermaid `sequenceDiagram`, `classDiagram`, `stateDiagram`, `erDiagram` and `flowchart` / `graph` texts, lays them out
+and paints them with Qt. It does not depend on the StructuraSystems client, so that it can become a package of its own.
 
 ## Structure
 
@@ -18,7 +18,7 @@ paints them with Qt. It does not depend on the StructuraSystems client, so that 
 ## Use
 
 ```cpp
-const AnyDiagram any = parseDiagram(text);   // never throws; any.Model holds Diagram, ClassDiagram, StateDiagram or FlowDiagram
+const AnyDiagram any = parseDiagram(text);   // never throws; any.Model holds Diagram, ClassDiagram, StateDiagram, FlowDiagram or ErDiagram
 
 const ClassParseResult result = parseClassDiagram(text);      // or one kind: partial model on errors
 const DiagramStyle style = DiagramStyle::light();
@@ -27,7 +27,7 @@ GraphDiagramPainter::paint(painter, layout, style);           // SequencePainter
 ```
 
 `detectDiagramType(text)` tells which kind of diagram a code block is. `layoutGraph` (`GraphLayout.h`) is the layered
-layout of class and state diagrams and flowcharts; it is independent of them.
+layout of class, state and entity relationship diagrams and flowcharts; it is independent of them.
 
 In QML, after `DiagramItem::registerQmlType()`:
 
@@ -111,6 +111,12 @@ and multi-line texts, entities and `<br/>`, nested subgraphs with title, `direct
 subgraph itself, collapsed subgraphs (`@{ view: collapsed }`), `style`, `classDef`, `class`, `:::`, `linkStyle`,
 `click` (kept, never executed), `accTitle`, `accDescr` and the front matter title.
 
+`erDiagram` with entities (quoted names, aliases `p[Person]`, `:::`), attributes (type, optional `?`, name, keys
+`PK` / `FK` / `UK`, comment, generics, backticks), all cardinalities as symbols and words on both sides including
+the parent end `u`, identifying (`--`, `to`) and non-identifying (`..`, `.-`, `-.`, `optionally to`) relationships
+with their labels, `direction`, subgraphs (nested, titles, own direction, relationships to them), `classDef`,
+`class`, `style`, `accTitle`, `accDescr` and the front matter title. Keywords ignore the case.
+
 ## Differences and limits
 
 - Other diagram types are not supported.
@@ -128,6 +134,12 @@ subgraph itself, collapsed subgraphs (`@{ view: collapsed }`), `style`, `classDe
 - State diagrams: `state X` alone declares a state; ids may contain single `-`; a transition between states of
   different composite states ends at the composite states; one between concurrent regions is not drawn; a floating
   note is accepted and not drawn.
+- Entity relationship diagrams are cut off at 1000 entities, 2000 relationships and 300 attributes per entity.
+- Entity relationship diagrams: as in Mermaid, a relationship needs its label (`""` for none), a `1` in front of a
+  name or a line is a cardinality, and words like `one`, `many` or `to` cannot be used as names or bare labels. A
+  block that is not closed is reported and ends in front of the next line with `{` or `:`. Markdown in names loses its
+  marks. As in Mermaid, the parent end `u` has no mark: the plain line runs to the entity.
+  `layout` and `look` settings are ignored; several relationships of an entity with itself list their labels beside it.
 - Flowcharts are cut off at 1000 nodes and 2000 links; subgraphs deeper than 64 are reported.
 - Flowcharts: the layout is this library's own, so positions and routes differ from Mermaid's (dagre / ELK). Links have
   rounded corners; `linkStyle ... interpolate`, `curve` and `animate` have no effect. `flowchart-elk` is laid out like

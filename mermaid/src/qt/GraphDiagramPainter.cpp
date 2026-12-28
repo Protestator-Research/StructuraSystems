@@ -24,6 +24,32 @@ namespace StructuraSystems::Mermaid {
 
         QPointF toPoint(const Point &p) { return {p.X, p.Y}; }
 
+        /** The colour, or black or white if it cannot be read on what is behind it. */
+        QColor contrasting(const QColor &colour, const QColor &behind) {
+            if (std::abs(luminance(colour) - luminance(behind)) >= 0.3) return colour;
+            return luminance(behind) > 0.5 ? QColor(Qt::black) : QColor(Qt::white);
+        }
+
+        /** The lines of a block, aligned at its left edge. */
+        void drawLeft(QPainter &painter, const QFont &font, const TextBlock &block, const QColor &colour) {
+            painter.setFont(fontForRole(font, block.Role));
+            painter.setPen(colour);
+            double y = block.Bounds.Y;
+            for (const std::string &line : block.Lines) {
+                painter.drawText(QRectF(block.Bounds.X, y, block.Bounds.Width + 4, block.LineHeight),
+                                 Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip | Qt::TextSingleLine,
+                                 QString::fromStdString(line));
+                y += block.LineHeight;
+            }
+        }
+
+        /** `share` of the second colour in the first. */
+        QColor mix(const QColor &first, const QColor &second, double share) {
+            const auto part = [share](int a, int b) { return static_cast<int>(a + (b - a) * share + 0.5); };
+            return {part(first.red(), second.red()), part(first.green(), second.green()),
+                    part(first.blue(), second.blue())};
+        }
+
         /** A polyline with rounded corners. */
         QPainterPath rounded(const std::vector<Point> &points) {
             std::vector<QPointF> clean;
@@ -165,6 +191,51 @@ namespace StructuraSystems::Mermaid {
                         painter.setBrush(style.Background);
                         painter.drawEllipse(tip - d * 6, 6, 6);
                         break;
+                }
+            }
+
+            /**
+             * The marks of a cardinality at one end of a relationship: what says "one" or "many" at the entity, what
+             * says "zero" or "one" further away.
+             */
+            void cardinality(const std::vector<Point> &points, bool atEnd, ErCardinality kind) {
+                if (points.size() < 2) return;
+                const QPointF tip = toPoint(atEnd ? points.back() : points.front());
+                const QPointF d = directionAt(points, atEnd);
+                const QPointF n(-d.y(), d.x());
+                const auto bar = [&](double at) {
+                    painter.drawLine(tip - d * at + n * 7, tip - d * at - n * 7);
+                };
+                const auto foot = [&]() {
+                    const QPointF heel = tip - d * 11;
+                    painter.drawLine(heel, tip + n * 7);
+                    painter.drawLine(heel, tip - n * 7);
+                };
+                const auto ring = [&](double at) {
+                    painter.setBrush(style.Background);
+                    painter.drawEllipse(tip - d * at, 4.5, 4.5);
+                };
+                painter.setPen(pen(style.Line, 1.3));
+                painter.setBrush(Qt::NoBrush);
+                switch (kind) {
+                    case ErCardinality::ZeroOrOne:
+                        bar(7);
+                        ring(15);
+                        break;
+                    case ErCardinality::ExactlyOne:
+                        bar(7);
+                        bar(12);
+                        break;
+                    case ErCardinality::ZeroOrMore:
+                        foot();
+                        ring(16.5);
+                        break;
+                    case ErCardinality::OneOrMore:
+                        foot();
+                        bar(14);
+                        break;
+                    case ErCardinality::Parent:
+                        break;  // Mermaid has no mark for it: the line runs to the entity.
                 }
             }
 
@@ -321,6 +392,74 @@ namespace StructuraSystems::Mermaid {
                 text = luminance(seen) > 0.5 ? QColor(Qt::black) : QColor(Qt::white);
             }
             g.labelWithBackground(link.Label, text);
+        }
+    }
+
+    void GraphDiagramPainter::paint(QPainter &painter, const ErLayout &layout, const DiagramStyle &style) {
+        GraphPainting g(painter, style);
+        g.background(layout.Width, layout.Height);
+        g.text(layout.Title, style.TitleText);
+        // Outer subgraphs come first.
+        for (const FlowContainerLayout &space : layout.Subgraphs) {
+            g.container(space.Bounds, space.Style, 4);
+            const QColor seen = g.containers.back().second;
+            g.text(space.Title, contrasting(cssColor(space.Style.Text).value_or(style.MessageText), seen));
+        }
+        for (const ErRelationshipLayout &relationship : layout.Relationships) {
+            if (relationship.Points.size() < 2) continue;
+            g.line(relationship.Points, !relationship.Identifying, style.Line);
+        }
+        for (const ErEntityLayout &entity : layout.Entities) {
+            const QColor behind = g.under(entity.Bounds);
+            auto colour = g.colours(entity.Style, entity.Bounds);
+            const QColor header = blend(colour.Fill, behind);
+            const bool own = cssColor(entity.Style.Fill).has_value();
+            const QRectF box = toQt(entity.Bounds);
+            QPainterPath shape;
+            shape.addRoundedRect(box, 3, 3);
+            painter.fillPath(shape, header);
+            painter.save();
+            painter.setClipPath(shape);
+            QFont font = style.Font;
+            if (entity.Style.Italic) font.setItalic(true);
+            if (entity.Style.Bold) font.setBold(true);
+            Painting::drawText(painter, fontForRole(font, TextRole::Heading), entity.Name,
+                               contrasting(colour.Text, header));
+            bool odd = true;
+            for (const ErRowLayout &row : entity.Rows) {
+                // Every other row is closer to the colour of the header.
+                // A fill of the diagram stays close to itself: its text colour was chosen for it.
+                const double share = odd ? (own ? 0.12 : 0.2) : (own ? 0.3 : 0.75);
+                const QColor shade = mix(header, style.Background, share);
+                odd = !odd;
+                painter.fillRect(toQt(row.Bounds), shade);
+                const QColor text = contrasting(colour.Text, shade);
+                for (const TextBlock &cell : row.Cells) drawLeft(painter, font, cell, text);
+            }
+            if (!entity.Rows.empty()) {
+                const double top = entity.Rows.front().Bounds.Y;
+                painter.setPen(pen(colour.Stroke, 1));
+                painter.drawLine(QPointF(box.left(), top), QPointF(box.right(), top));
+                for (const double x : entity.Columns) {
+                    painter.drawLine(QPointF(x, top), QPointF(x, box.bottom()));
+                }
+            }
+            painter.restore();
+            QPen border = pen(colour.Stroke, entity.Style.StrokeWidth > 0 ? std::min(entity.Style.StrokeWidth, 12.0)
+                                                                          : 1.4);
+            if (entity.Style.Dashed) border.setStyle(Qt::DashLine);
+            painter.setPen(border);
+            painter.setBrush(Qt::NoBrush);
+            painter.drawPath(shape);
+        }
+        // The marks and labels lie over the entities.
+        for (const ErRelationshipLayout &relationship : layout.Relationships) {
+            g.cardinality(relationship.Points, false, relationship.FromCardinality);
+            g.cardinality(relationship.Points, true, relationship.ToCardinality);
+        }
+        for (const ErRelationshipLayout &relationship : layout.Relationships) {
+            g.labelWithBackground(relationship.Label,
+                                  contrasting(style.MessageText, g.under(relationship.Label.Bounds)));
         }
     }
 

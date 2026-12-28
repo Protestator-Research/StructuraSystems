@@ -238,6 +238,12 @@ TEST(changingTheSourceChangesTheKind) {
     paint(item, 100, 50);
     item.setSource("flowchart LR\nA[open --> B\n");
     CHECK_EQ(item.problems().size(), 1);
+    item.setSource("erDiagram\ndirection LR\nA ||--o{ B : has\n");
+    CHECK(item.implicitWidth() > item.implicitHeight());
+    CHECK(item.problems().isEmpty());
+    paint(item, 100, 50);
+    item.setSource("erDiagram\nA ||--o{ B\n");
+    CHECK_EQ(item.problems().size(), 1);
     item.setSource("gantt\ntitle x\n");
     CHECK_EQ(item.implicitWidth(), 0.0);
     CHECK(item.problems().isEmpty());
